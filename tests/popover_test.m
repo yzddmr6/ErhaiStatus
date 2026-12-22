@@ -177,13 +177,71 @@ static void testLayout(ErhaiProfile *profile) {
     }
 }
 
+@interface FakeLevelControl : ErhaiControl
+@property (nonatomic) NSInteger level;
+@end
+
+@implementation FakeLevelControl
+@synthesize level = _level;
+- (NSString *)identifier { return @"torch"; }
+- (NSString *)label { return @"Flashlight"; }
+- (NSString *)symbol { return @"flashlight.on.fill"; }
+- (NSArray<NSNumber *> *)levels { return @[@100, @300, @600, @1000]; }
+- (ErhaiControlState)state { return _level > 0 ? ErhaiControlOn : ErhaiControlOff; }
+- (void)turnOnAtLevel:(NSInteger)level { _level = level; }
+@end
+
+static NSSegmentedControl *segments(NSView *view) {
+    if (view.hidden) return nil;
+    if ([view isKindOfClass:[NSSegmentedControl class]]) return (NSSegmentedControl *)view;
+    for (NSView *sub in view.subviews) {
+        NSSegmentedControl *found = segments(sub);
+        if (found) return found;
+    }
+    return nil;
+}
+
+// The levels show only while the control is on and grow the card by their row; the selection follows the level the
+// device reports, and is empty at a level that is not offered.
+static void testLevels(ErhaiProfile *profile) {
+    FakeLevelControl *torch = [[FakeLevelControl alloc] init];
+    ErhaiPrefStore *prefs = store(NO, YES);
+    ErhaiPanelModel *m = model(profile, prefs);
+    m.controls = [m.controls arrayByAddingObject:torch];
+    ErhaiStatusPopoverController *c = [[ErhaiStatusPopoverController alloc] initWithModel:m store:prefs];
+    (void)c.view;
+    NSView *card = [c valueForKey:@"controlsCard"];
+    CGFloat off = NSHeight(card.frame);
+    assert(!segments(card));
+
+    torch.level = 600;
+    [c updateControls];
+    NSSegmentedControl *choice = segments(card);
+    assert(choice && choice.segmentCount == 4 && choice.selectedSegment == 2);
+    assert(NSHeight(card.frame) > off && truncated(card) == 0);
+    for (NSView *view in card.subviews) if (!view.hidden) assertInside(view, card);
+
+    torch.level = 500;
+    [c updateControls];
+    assert(choice.selectedSegment == -1);
+
+    choice.selectedSegment = 0;
+    [NSApp sendAction:choice.action to:choice.target from:choice];
+    assert(torch.level == 100);
+
+    torch.level = 0;
+    [c updateControls];
+    assert(!segments(card) && NSHeight(card.frame) == off);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         // Run with -ProfilePath naming a profile with a boot switch and controls, and the localizations beside the binary.
         assert(![NSLocalizedString(@"panel.cpu.title", nil) isEqualToString:@"panel.cpu.title"]);
         ErhaiProfile *profile = [ErhaiProfile load];
-        assert(profile.bootSwitch && profile.controls.count > 0);
+        assert(profile.bootSwitch && profile.controls.count == 2);
+        assert([profile.controls[1].levels isEqual:(@[@100, @300, @600, @1000])]);
 
         ErhaiPrefStore *prefs = store(NO, YES);
         ErhaiStatusPopoverController *controller = [[ErhaiStatusPopoverController alloc]
@@ -227,6 +285,7 @@ int main(void) {
 
         testNothingTruncated(profile);
         testLayout(profile);
+        testLevels(profile);
     }
     return 0;
 }

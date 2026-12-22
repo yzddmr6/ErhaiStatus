@@ -27,10 +27,16 @@ typedef NS_ENUM(NSInteger, ErhaiNetLinkKind) {
 @property (nonatomic, readonly, copy) NSString *identifier;
 @property (nonatomic, readonly, copy) NSString *label;
 @property (nonatomic, readonly, copy) NSString *symbol;
+// preference-toggle: a boolean preference.
 @property (nonatomic, readonly, copy) NSString *domain;
 @property (nonatomic, readonly, copy) NSString *key;
 @property (nonatomic, readonly) BOOL invert;
 @property (nonatomic, readonly, copy, nullable) NSString *notify;
+// iokit-level: a level a driver keeps, 0 for off. levels is empty for the other kind.
+@property (nonatomic, readonly) ErhaiService *service;
+@property (nonatomic, readonly, copy) NSString *setKey;
+@property (nonatomic, readonly, copy) NSString *levelKey;
+@property (nonatomic, readonly, copy) NSArray<NSNumber *> *levels;
 @end
 
 @interface ErhaiBootTarget : NSObject

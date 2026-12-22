@@ -201,9 +201,37 @@ typedef NS_ENUM(uint8_t, ErhaiSourceKind) {
 @property (nonatomic, copy) NSString *identifier, *label, *symbol, *domain, *key;
 @property (nonatomic) BOOL invert;
 @property (nonatomic, copy, nullable) NSString *notify;
+@property (nonatomic) ErhaiService *service;
+@property (nonatomic, copy) NSString *setKey, *levelKey;
+@property (nonatomic, copy) NSArray<NSNumber *> *levels;
 @end
 
 @implementation ErhaiControlSpec
+
+- (BOOL)readPreferenceToggle:(NSDictionary *)c {
+    self.domain = stringValue(c[@"domain"]);
+    self.key = stringValue(c[@"key"]);
+    self.invert = [c[@"invert"] isEqual:@YES];
+    self.notify = stringValue(c[@"notify"]);
+    return self.domain && self.key;
+}
+
+- (BOOL)readLevel:(NSDictionary *)c services:(NSMutableDictionary<NSString *, ErhaiService *> *)services {
+    NSString *className = stringValue(c[@"iokit"]);
+    self.setKey = stringValue(c[@"set"]);
+    self.levelKey = stringValue(c[@"level"]);
+    if (!className || !self.setKey || !self.levelKey || ![c[@"levels"] isKindOfClass:[NSArray class]]) return NO;
+    NSInteger previous = 0;
+    for (id level in c[@"levels"]) {
+        if (![level isKindOfClass:[NSNumber class]] || [level integerValue] <= previous) return NO;
+        previous = [level integerValue];
+    }
+    self.levels = c[@"levels"];
+    self.service = services[className] ?: [[ErhaiService alloc] initWithClass:className];
+    services[className] = self.service;
+    return self.levels.count > 0;
+}
+
 @end
 
 @interface ErhaiBootTarget ()
@@ -321,23 +349,24 @@ static NSArray<NSString *> *profileCandidates(void) {
     NSMutableArray *controls = [NSMutableArray array];
     for (NSDictionary *c in [root[@"controls"] isKindOfClass:[NSArray class]] ? root[@"controls"] : @[]) {
         if (![c isKindOfClass:[NSDictionary class]]) continue;
-        warnUnknown(c, @[@"id", @"kind", @"label", @"symbol", @"domain", @"key", @"invert", @"notify"], @"a control");
         ErhaiControlSpec *spec = [[ErhaiControlSpec alloc] init];
-        NSString *identifier = stringValue(c[@"id"]);
-        NSString *label = stringValue(ErhaiLocalized(c[@"label"]));
-        NSString *domain = stringValue(c[@"domain"]);
-        NSString *key = stringValue(c[@"key"]);
-        if (![c[@"kind"] isEqual:@"preference-toggle"] || !identifier || !label || !domain || !key) {
-            os_log(profileLog(), "ignoring control %{public}@: not a complete preference-toggle", identifier ?: @"?");
+        spec.identifier = stringValue(c[@"id"]);
+        spec.label = stringValue(ErhaiLocalized(c[@"label"]));
+        spec.symbol = stringValue(c[@"symbol"]) ?: @"switch.2";
+        BOOL complete = NO;
+        NSArray<NSString *> *known = @[@"id", @"kind", @"label", @"symbol"];
+        if ([c[@"kind"] isEqual:@"preference-toggle"]) {
+            warnUnknown(c, [known arrayByAddingObjectsFromArray:@[@"domain", @"key", @"invert", @"notify"]], @"a control");
+            complete = [spec readPreferenceToggle:c];
+        } else if ([c[@"kind"] isEqual:@"iokit-level"]) {
+            warnUnknown(c, [known arrayByAddingObjectsFromArray:@[@"iokit", @"set", @"level", @"levels"]], @"a control");
+            complete = [spec readLevel:c services:services];
+        }
+        if (!complete || !spec.identifier || !spec.label) {
+            os_log(profileLog(), "ignoring control %{public}@: not a complete preference-toggle or iokit-level",
+                   spec.identifier ?: @"?");
             continue;
         }
-        spec.identifier = identifier;
-        spec.label = label;
-        spec.symbol = stringValue(c[@"symbol"]) ?: @"switch.2";
-        spec.domain = domain;
-        spec.key = key;
-        spec.invert = [c[@"invert"] isEqual:@YES];
-        spec.notify = stringValue(c[@"notify"]);
         [controls addObject:spec];
     }
     _controls = [controls copy];

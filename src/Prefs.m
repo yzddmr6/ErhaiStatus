@@ -25,6 +25,7 @@ static NSString *const kRefreshKey = @"RefreshIntervalSec";
 static const double kRefreshDefault = 2.0;
 static NSString *const kInPanelPrefix = @"ShowControl.";
 static NSString *const kInBarPrefix = @"BarControl.";
+static NSString *const kLevelPrefix = @"ControlLevel.";
 
 @implementation ErhaiPrefStore {
     NSUserDefaults *_defaults;
@@ -81,9 +82,19 @@ static NSString *const kInBarPrefix = @"BarControl.";
        fallback:@(!bar)];
 }
 
+- (NSInteger)levelOfControl:(NSString *)identifier {
+    return [_defaults integerForKey:[kLevelPrefix stringByAppendingString:identifier]];
+}
+
+- (void)setLevel:(NSInteger)level ofControl:(NSString *)identifier {
+    [_defaults setInteger:level forKey:[kLevelPrefix stringByAppendingString:identifier]];
+}
+
 - (void)reset {
     for (NSString *key in _defaults.dictionaryRepresentation) {
-        if ([key hasPrefix:kInPanelPrefix] || [key hasPrefix:kInBarPrefix]) [_defaults removeObjectForKey:key];
+        if ([key hasPrefix:kInPanelPrefix] || [key hasPrefix:kInBarPrefix] || [key hasPrefix:kLevelPrefix]) {
+            [_defaults removeObjectForKey:key];
+        }
     }
     for (NSUInteger i = 0; i < ErhaiFlagCount; ++i) [_defaults removeObjectForKey:kFlags[i].key];
     [_defaults removeObjectForKey:kRefreshKey];

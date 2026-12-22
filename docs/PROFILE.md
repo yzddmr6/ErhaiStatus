@@ -99,20 +99,34 @@ App 启动时读一次配置，按下面的顺序取第一个能读到、`schema
 
 ## controls
 
-一个数组，每项是一个开关，显示在面板的快捷开关里，也可以单独放到菜单栏。目前只有一种：`preference-toggle`，开关一个偏好设置里的布尔值。
+一个数组，每项是一个开关，显示在面板的快捷开关里，也可以单独放到菜单栏。每项都有：
 
 | 键 | 说明 |
 |---|---|
 | `id` | 标识，同时用于 `default_prefs` 里的显示位置。 |
-| `kind` | `preference-toggle`。 |
+| `kind` | `preference-toggle` 或 `iokit-level`，见下。 |
 | `label` | 显示的名字，可以按语言给。 |
 | `symbol` | SF Symbols 名字，默认 `switch.2`。 |
+
+`preference-toggle` 开关一个偏好设置里的布尔值：
+
+| 键 | 说明 |
+|---|---|
 | `domain` | 偏好设置的域，例如 `org.example.daemon`。 |
 | `key` | 这个域里的布尔键。 |
 | `invert` | 为 `true` 时，键为假表示开关打开。 |
 | `notify` | 可选的 Darwin 通知名。切换后发出这个通知；收到这个通知时重新读取键值。 |
 
-缺 `id`、`label`、`domain` 或 `key` 的项会被忽略。
+`iokit-level` 控制驱动里一个有档位的量，例如手电筒的亮度。单击开关；打开后，开关下面显示当前强度占最高档的百分比和可选的档位。下次打开时用上次选的档位，没选过时用最高档。
+
+| 键 | 说明 |
+|---|---|
+| `iokit` | 驱动的 IOKit 类。它要允许当前登录的用户设置属性。 |
+| `set` | 写入请求的属性名：档位的值，0 为关。 |
+| `level` | 读出当前值的属性名，0 为关。面板只显示这里读到的值。驱动在它变化时发出 `kIOMessageServicePropertyChange`。 |
+| `levels` | 可选的档位，从低到高的正整数。 |
+
+缺 `id`、`label` 或该种类必需的键的项会被忽略；`preference-toggle` 的 `invert` 和 `notify` 可以不写。
 
 ## boot_switch
 

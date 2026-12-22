@@ -99,20 +99,34 @@ Three more keys are not sources:
 
 ## controls
 
-An array of switches, shown among the panel's quick controls and optionally as their own menu bar items. There is one kind for now: `preference-toggle`, which turns a boolean in a preferences domain on and off.
+An array of switches, shown among the panel's quick controls and optionally as their own menu bar items. Every entry has:
 
 | Key | Description |
 |---|---|
 | `id` | The identifier, also used for the control's placement in `default_prefs`. |
-| `kind` | `preference-toggle`. |
+| `kind` | `preference-toggle` or `iokit-level`, below. |
 | `label` | The name shown, by language if needed. |
 | `symbol` | An SF Symbols name, by default `switch.2`. |
+
+`preference-toggle` turns a boolean in a preferences domain on and off:
+
+| Key | Description |
+|---|---|
 | `domain` | The preferences domain, such as `org.example.daemon`. |
 | `key` | The boolean key in that domain. |
 | `invert` | When `true`, the switch is on while the key is false. |
 | `notify` | An optional Darwin notification name: posted after a change, and on receipt the app reads the key again. |
 
-An entry without `id`, `label`, `domain` or `key` is ignored.
+`iokit-level` controls a driver's quantity that has levels, such as the brightness of a flashlight. A click turns it on and off; while it is on, its strength as a percentage of the highest level and the levels to choose from show below the buttons. It turns on at the level last chosen, at first the highest.
+
+| Key | Description |
+|---|---|
+| `iokit` | The driver's IOKit class, which must let the logged-in user set its properties. |
+| `set` | The property a request is written to: a level's value, or 0 for off. |
+| `level` | The property that holds the value now, 0 for off. The panel shows only what it reads here. The driver sends `kIOMessageServicePropertyChange` when it changes. |
+| `levels` | The levels to choose from, positive integers from low to high. |
+
+An entry without `id`, `label` or a key its kind needs is ignored; `invert` and `notify` of `preference-toggle` are optional.
 
 ## boot_switch
 

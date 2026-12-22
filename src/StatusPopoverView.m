@@ -27,6 +27,7 @@ enum {
     kControlDiameter = 38,
     kControlHeight = 56,
     kControlsPerRow = 4,
+    kLevelRowHeight = 32,
     kBootButtonHeight = 30,
 };
 static const CGFloat kCardRadius = 12.0;
@@ -132,6 +133,19 @@ static NSString *pressureText(int level) {
 }
 
 #pragma mark - Helpers
+
+static NSSegmentedControl *addSegments(NSArray<NSString *> *labels, NSView *parent, NSRect frame, id target, SEL action) {
+    NSSegmentedControl *seg = [NSSegmentedControl segmentedControlWithLabels:labels
+                                                                trackingMode:NSSegmentSwitchTrackingSelectOne
+                                                                      target:target
+                                                                      action:action];
+    seg.controlSize = NSControlSizeSmall;
+    seg.font = textFont(11.0, NSFontWeightRegular);
+    seg.frame = frame;
+    for (NSUInteger i = 0; i < labels.count; ++i) [seg setWidth:floor((frame.size.width - 4.0) / labels.count) forSegment:i];
+    [parent addSubview:seg];
+    return seg;
+}
 
 static NSTextField *makeLabel(NSFont *font, NSColor *color, NSTextAlignment align) {
     NSTextField *lbl = [NSTextField labelWithString:@""];
@@ -873,6 +887,54 @@ static void appendSmoothCurve(CGContextRef ctx, const CGPoint pts[kErhaiSparklin
 
 @end
 
+#pragma mark - Quick control levels
+
+// Shown below the buttons while the control is on: its level as a percentage of the highest, and the levels to choose
+// from. None is selected while the device holds another level.
+@interface ErhaiLevelRow : NSView
+- (instancetype)initWithControl:(ErhaiControl *)control width:(CGFloat)width;
+- (void)refresh;
+@end
+
+@implementation ErhaiLevelRow {
+    ErhaiControl *_control;
+    NSTextField *_caption;
+    NSSegmentedControl *_segments;
+}
+
+- (BOOL)isFlipped { return YES; }
+
+- (NSString *)percent:(NSInteger)level {
+    return [NSString stringWithFormat:@"%ld%%", (long)(100 * level / _control.levels.lastObject.integerValue)];
+}
+
+- (instancetype)initWithControl:(ErhaiControl *)control width:(CGFloat)width {
+    self = [super initWithFrame:NSMakeRect(0, 0, width, kLevelRowHeight)];
+    if (!self) return nil;
+    _control = control;
+    NSMutableArray<NSString *> *labels = [NSMutableArray array];
+    for (NSNumber *level in control.levels) [labels addObject:[self percent:level.integerValue]];
+    CGFloat segmentsX = floor(width * 0.4);
+    _caption = makeLabel(bodyFont(), [NSColor secondaryLabelColor], NSTextAlignmentLeft);
+    _caption.frame = NSMakeRect(0, 5.0, segmentsX - 4.0, 17.0);
+    [self addSubview:_caption];
+    _segments = addSegments(labels, self, NSMakeRect(segmentsX, 2.0, width - segmentsX, 22.0), self, @selector(onLevel:));
+    return self;
+}
+
+- (void)onLevel:(NSSegmentedControl *)segments {
+    [_control turnOnAtLevel:_control.levels[(NSUInteger)segments.selectedSegment].integerValue];
+}
+
+- (void)refresh {
+    NSInteger level = _control.level;
+    NSUInteger index = [_control.levels indexOfObject:@(level)];
+    _caption.stringValue = [NSString stringWithFormat:@"%@ %@", _control.label, [self percent:level]];
+    _segments.selectedSegment = index == NSNotFound ? -1 : (NSInteger)index;
+}
+
+@end
+
 #pragma mark - Panel model
 
 @implementation ErhaiPanelModel
@@ -1016,6 +1078,7 @@ static const ErhaiFlagBox kPanelBoxes[] = {
 
     ErhaiBentoCardView *_controlsCard;
     NSArray<ErhaiControlButton *> *_controlButtons;
+    NSDictionary<NSString *, ErhaiLevelRow *> *_levelRows;
 
     ErhaiBentoCardView *_switchCard;
     ErhaiFlippedView *_pendingBanner;
@@ -1168,6 +1231,14 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
         [buttons addObject:button];
     }
     _controlButtons = buttons;
+    NSMutableDictionary *levelRows = [NSMutableDictionary dictionary];
+    for (ErhaiControl *control in _model.controls) {
+        if (control.levels.count == 0) continue;
+        ErhaiLevelRow *row = [[ErhaiLevelRow alloc] initWithControl:control width:kInnerWidth - 2 * kInset];
+        [_controlsCard addSubview:row];
+        levelRows[control.identifier] = row;
+    }
+    _levelRows = levelRows;
     [_dashboardGroup addSubview:_controlsCard];
 
     _switchCard = [[ErhaiBentoCardView alloc] initWithFrame:NSZeroRect];
@@ -1318,20 +1389,6 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     return card;
 }
 
-- (NSSegmentedControl *)addSegments:(NSArray<NSString *> *)labels to:(NSView *)card frame:(NSRect)frame
-                             action:(SEL)action {
-    NSSegmentedControl *seg = [NSSegmentedControl segmentedControlWithLabels:labels
-                                                                trackingMode:NSSegmentSwitchTrackingSelectOne
-                                                                      target:self
-                                                                      action:action];
-    seg.controlSize = NSControlSizeSmall;
-    seg.font = textFont(11.0, NSFontWeightRegular);
-    seg.frame = frame;
-    for (NSUInteger i = 0; i < labels.count; ++i) [seg setWidth:floor((frame.size.width - 4.0) / labels.count) forSegment:i];
-    [card addSubview:seg];
-    return seg;
-}
-
 - (void)buildCustomize {
     _customizeGroup = [[ErhaiFlippedView alloc] initWithFrame:NSZeroRect];
     [_container addSubview:_customizeGroup];
@@ -1343,9 +1400,9 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     [_barPrefCard addSubview:[[ErhaiHairlineView alloc] initWithFrame:NSMakeRect(kInset, y + 2.0, kInnerWidth - 2 * kInset, 1.0)]];
     addLabel(_barPrefCard, bodyFont(), [NSColor secondaryLabelColor], NSTextAlignmentLeft,
              NSMakeRect(kInset, y + 11.0, 88.0, 17.0)).stringValue = L(@"cust.bar.netStyle");
-    _segNetStyle = [self addSegments:@[L(@"cust.bar.netSingle"), L(@"cust.bar.netDual")] to:_barPrefCard
-                               frame:NSMakeRect(106.0, y + 8.0, kInnerWidth - kInset - 106.0, 22.0)
-                              action:@selector(onNetStyle:)];
+    _segNetStyle = addSegments(@[L(@"cust.bar.netSingle"), L(@"cust.bar.netDual")], _barPrefCard,
+                               NSMakeRect(106.0, y + 8.0, kInnerWidth - kInset - 106.0, 22.0), self,
+                               @selector(onNetStyle:));
     _barPrefCard.frame = NSMakeRect(0, 0, kInnerWidth, y + 38.0);
 
     _panelPrefCard = [self addPrefCard:@"cust.panel.section"];
@@ -1384,8 +1441,8 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     for (NSUInteger i = 0; i < kErhaiRefreshChoiceCount; ++i) {
         [choices addObject:[NSString stringWithFormat:L(@"cust.refresh.seconds"), kErhaiRefreshChoices[i]]];
     }
-    _segRefresh = [self addSegments:choices to:_refreshCard frame:NSMakeRect(kInset, 31.0, kInnerWidth - 2 * kInset, 24.0)
-                             action:@selector(onRefresh:)];
+    _segRefresh = addSegments(choices, _refreshCard, NSMakeRect(kInset, 31.0, kInnerWidth - 2 * kInset, 24.0), self,
+                              @selector(onRefresh:));
     y = 64.0;
     if (_model.showsLaunchAtLogin) {
         _chkLaunchAtLogin = [NSButton checkboxWithTitle:L(@"cust.launchAtLogin") target:self
@@ -1602,7 +1659,7 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     return kToggleHeight;
 }
 
-// Up to four buttons a row, evenly spread across the card.
+// Up to four buttons a row, evenly spread across the card, then the levels of the controls that are on.
 - (CGFloat)layoutControlsCard {
     NSMutableArray<ErhaiControlButton *> *visible = [NSMutableArray array];
     for (ErhaiControlButton *b in _controlButtons) {
@@ -1619,7 +1676,15 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
                                       columnW, kControlHeight);
     }
     NSUInteger rows = (visible.count + kControlsPerRow - 1) / kControlsPerRow;
-    return kInset + (kControlHeight + 10.0) * (CGFloat)rows;
+    CGFloat y = kInset + (kControlHeight + 10.0) * (CGFloat)rows;
+    for (ErhaiControlButton *b in _controlButtons) {
+        ErhaiLevelRow *row = _levelRows[b.control.identifier];
+        row.hidden = b.hidden || b.control.state != ErhaiControlOn;
+        if (!row || row.hidden) continue;
+        [row setFrameOrigin:NSMakePoint(kInset, y)];
+        y += kLevelRowHeight;
+    }
+    return y;
 }
 
 // The targets two to a row, a row stretched when alone, below the pending banner when a restart is pending.
@@ -1676,7 +1741,11 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
 #pragma mark - Updates
 
 - (void)updateControls {
-    for (ErhaiControlButton *b in _controlButtons) [b refresh];
+    for (ErhaiControlButton *b in _controlButtons) {
+        [b refresh];
+        [_levelRows[b.control.identifier] refresh];
+    }
+    if (_levelRows.count > 0 && self.isViewLoaded) [self relayout];
 }
 
 #pragma mark - Snapshot

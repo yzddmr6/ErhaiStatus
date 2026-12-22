@@ -3,6 +3,7 @@
 #import "StatusFormat.h"
 #import <AppKit/AppKit.h>
 #include <ApplicationServices/ApplicationServices.h>
+#include <IOKit/IOMessage.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <notify.h>
 #include <stdatomic.h>
@@ -30,7 +31,19 @@ extern void IOHIDEventSetFloatValue(ErhaiHIDEventRef event, uint32_t field, doub
     return ErhaiControlOff;
 }
 
+- (NSArray<NSNumber *> *)levels {
+    return @[];
+}
+
+- (NSInteger)level {
+    return 0;
+}
+
 - (void)toggle {
+}
+
+- (void)turnOnAtLevel:(NSInteger)level {
+    (void)level;
 }
 
 - (void)refresh {
@@ -101,6 +114,85 @@ extern void IOHIDEventSetFloatValue(ErhaiHIDEventRef event, uint32_t field, doub
     CFPreferencesAppSynchronize(domain);
     if (_spec.notify) notify_post(_spec.notify.UTF8String);
     [self refresh];
+}
+
+@end
+
+#pragma mark - Driver level
+
+// The driver keeps the level: a request and the level itself are properties of its service, which messages its
+// interested clients when the level changes.
+@interface ErhaiLevelControl : ErhaiControl
+@end
+
+@implementation ErhaiLevelControl {
+    ErhaiControlSpec *_spec;
+    ErhaiPrefStore *_store;
+    IONotificationPortRef _port;
+    io_object_t _interest;
+}
+
+- (instancetype)initWithSpec:(ErhaiControlSpec *)spec store:(ErhaiPrefStore *)store {
+    self = [super init];
+    if (!self) return nil;
+    _spec = spec;
+    _store = store;
+    self.identifier = spec.identifier;
+    self.label = spec.label;
+    self.symbol = spec.symbol;
+    _port = IONotificationPortCreate(kIOMainPortDefault);
+    IONotificationPortSetDispatchQueue(_port, dispatch_get_main_queue());
+    return self;
+}
+
+- (void)dealloc {
+    if (_interest) IOObjectRelease(_interest);
+    IONotificationPortDestroy(_port);
+}
+
+static void serviceMessage(void *control, io_service_t service, natural_t type, void *argument) {
+    (void)service;
+    (void)argument;
+    if (type == kIOMessageServicePropertyChange) [(__bridge ErhaiLevelControl *)control changed];
+}
+
+- (NSArray<NSNumber *> *)levels {
+    return _spec.levels;
+}
+
+- (NSInteger)level {
+    int64_t level = 0;
+    return ErhaiRegInt(ErhaiRegProperty(_spec.service.service, _spec.levelKey), &level) ? (NSInteger)level : 0;
+}
+
+- (ErhaiControlState)state {
+    return self.level > 0 ? ErhaiControlOn : ErhaiControlOff;
+}
+
+- (void)refresh {
+    io_service_t service = _spec.service.service;
+    if (!_interest && service) {
+        IOServiceAddInterestNotification(_port, service, kIOGeneralInterest, serviceMessage, (__bridge void *)self,
+                                         &_interest);
+    }
+    [self changed];
+}
+
+- (void)request:(NSNumber *)level {
+    kern_return_t kr = IORegistryEntrySetCFProperties(_spec.service.service,
+                                                      (__bridge CFDictionaryRef)@{ _spec.setKey: level });
+    if (kr != KERN_SUCCESS) NSLog(@"%@: %@ refused %@: %#x", _spec.identifier, _spec.service.className, level, kr);
+}
+
+- (void)toggle {
+    NSNumber *last = @([_store levelOfControl:_spec.identifier]);
+    if (self.level > 0) [self request:@0];
+    else [self request:[_spec.levels containsObject:last] ? last : _spec.levels.lastObject];
+}
+
+- (void)turnOnAtLevel:(NSInteger)level {
+    [_store setLevel:level ofControl:_spec.identifier];
+    [self request:@(level)];
 }
 
 @end
@@ -350,7 +442,8 @@ static NSString *const kTrustChanged = @"com.apple.accessibility.api";
 NSArray<ErhaiControl *> *ErhaiMakeControls(ErhaiProfile *profile, ErhaiPrefStore *store) {
     NSMutableArray<ErhaiControl *> *controls = [NSMutableArray array];
     for (ErhaiControlSpec *spec in profile.controls) {
-        [controls addObject:[[ErhaiPreferenceControl alloc] initWithSpec:spec]];
+        [controls addObject:spec.levels.count > 0 ? [[ErhaiLevelControl alloc] initWithSpec:spec store:store]
+                                                 : [[ErhaiPreferenceControl alloc] initWithSpec:spec]];
     }
     [controls addObject:[[ErhaiKeepAwakeControl alloc] init]];
     ErhaiScrollControl *mouse = [[ErhaiScrollControl alloc] initWithBit:kReverseMouse store:store];

@@ -38,6 +38,9 @@ typedef struct {
 // A quick control shows in the panel and not as its own menu bar item unless the profile or the user says otherwise.
 - (BOOL)control:(NSString *)identifier inBar:(BOOL)bar;
 - (void)setControl:(NSString *)identifier inBar:(BOOL)bar shown:(BOOL)shown;
+// The level the user last chose for a control that has levels, or 0.
+- (NSInteger)levelOfControl:(NSString *)identifier;
+- (void)setLevel:(NSInteger)level ofControl:(NSString *)identifier;
 - (void)reset;
 @end
 
