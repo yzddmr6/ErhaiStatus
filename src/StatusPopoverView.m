@@ -27,6 +27,7 @@ enum {
     kControlDiameter = 38,
     kControlHeight = 56,
     kControlsPerRow = 4,
+    kLevelPickerHeight = 32,
     kBootButtonHeight = 30,
 };
 static const CGFloat kCardRadius = 12.0;
@@ -814,6 +815,8 @@ static void appendSmoothCurve(CGContextRef ctx, const CGPoint pts[kErhaiSparklin
 // A Control Center–style round button with a caption below: filled with the accent color while on.
 @interface ErhaiControlButton : NSView
 @property (nonatomic, strong) ErhaiControl *control;
+@property (nonatomic) BOOL pickerExpanded;
+@property (nonatomic, copy, nullable) void (^onTogglePicker)(ErhaiControl *control);
 - (void)refresh;
 @end
 
@@ -821,6 +824,9 @@ static void appendSmoothCurve(CGContextRef ctx, const CGPoint pts[kErhaiSparklin
     ErhaiDotView *_circle;
     NSImageView *_icon;
     NSTextField *_caption;
+    NSButton *_chevron;
+    BOOL _chevronExpanded;
+    BOOL _chevronInitialized;
     BOOL _pressed;
 }
 
@@ -838,6 +844,13 @@ static void appendSmoothCurve(CGContextRef ctx, const CGPoint pts[kErhaiSparklin
     _caption = makeLabel(captionFont(), [NSColor secondaryLabelColor], NSTextAlignmentCenter);
     _caption.stringValue = control.label;
     [self addSubview:_caption];
+    _chevron = [NSButton buttonWithTitle:@"" target:self action:@selector(onChevron:)];
+    _chevron.bordered = NO;
+    _chevron.imagePosition = NSImageOnly;
+    _chevron.imageScaling = NSImageScaleProportionallyDown;
+    _chevron.contentTintColor = [NSColor secondaryLabelColor];
+    _chevron.hidden = control.levels.count == 0;
+    [self addSubview:_chevron];
     self.toolTip = control.label;
     return self;
 }
@@ -847,7 +860,13 @@ static void appendSmoothCurve(CGContextRef ctx, const CGPoint pts[kErhaiSparklin
     CGFloat cx = floor((frame.size.width - kControlDiameter) / 2.0);
     _circle.frame = NSMakeRect(cx, 0, kControlDiameter, kControlDiameter);
     _icon.frame = NSMakeRect(cx + 10.0, 10.0, kControlDiameter - 20.0, kControlDiameter - 20.0);
+    _chevron.frame = NSMakeRect(cx + kControlDiameter + 2.0, 11.0, 16.0, 16.0);
     _caption.frame = NSMakeRect(0, kControlDiameter + 4.0, frame.size.width, 14.0);
+}
+
+- (void)onChevron:(id)sender {
+    (void)sender;
+    if (self.onTogglePicker) self.onTogglePicker(_control);
 }
 
 - (void)mouseDown:(NSEvent *)event {
@@ -869,6 +888,16 @@ static void appendSmoothCurve(CGContextRef ctx, const CGPoint pts[kErhaiSparklin
     _icon.contentTintColor = on ? [NSColor whiteColor] : [NSColor labelColor];
     NSColor *fill = on ? [NSColor controlAccentColor] : [[NSColor labelColor] colorWithAlphaComponent:0.1];
     _circle.dotColor = _pressed ? [fill colorWithAlphaComponent:fill.alphaComponent * 0.7] : fill;
+    BOOL hasLevels = _control.levels.count > 0;
+    _chevron.hidden = !hasLevels;
+    if (hasLevels && (!_chevronInitialized || _chevronExpanded != _pickerExpanded)) {
+        _chevronInitialized = YES;
+        _chevronExpanded = _pickerExpanded;
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:9.0
+                                                                                          weight:NSFontWeightSemibold];
+        _chevron.image = [[NSImage imageWithSystemSymbolName:_pickerExpanded ? @"chevron.up" : @"chevron.down"
+                                    accessibilityDescription:_control.label] imageWithSymbolConfiguration:cfg];
+    }
 }
 
 @end
@@ -1016,6 +1045,10 @@ static const ErhaiFlagBox kPanelBoxes[] = {
 
     ErhaiBentoCardView *_controlsCard;
     NSArray<ErhaiControlButton *> *_controlButtons;
+    NSString *_expandedControlID;
+    ErhaiFlippedView *_levelPickerRow;
+    NSSegmentedControl *_levelSeg;
+    NSTextField *_levelReadback;
 
     ErhaiBentoCardView *_switchCard;
     ErhaiFlippedView *_pendingBanner;
@@ -1065,7 +1098,6 @@ static const ErhaiFlagBox kPanelBoxes[] = {
     [self syncCustomize];
     [self syncBootButtons];
     [self refreshVersionPill];
-    [self updateControls];
 
     self.view = _effectView;
     [self relayout];
@@ -1164,10 +1196,27 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     NSMutableArray *buttons = [NSMutableArray array];
     for (ErhaiControl *control in _model.controls) {
         ErhaiControlButton *button = [[ErhaiControlButton alloc] initWithControl:control];
+        button.onTogglePicker = ^(ErhaiControl *c) {
+            ErhaiStatusPopoverController *s = weakSelf;
+            if (!s) return;
+            s->_expandedControlID = [s->_expandedControlID isEqualToString:c.identifier] ? nil : c.identifier;
+            [s relayout];
+        };
         [_controlsCard addSubview:button];
         [buttons addObject:button];
     }
     _controlButtons = buttons;
+    _levelPickerRow = [[ErhaiFlippedView alloc] initWithFrame:NSZeroRect];
+    _levelPickerRow.hidden = YES;
+    _levelSeg = [NSSegmentedControl segmentedControlWithLabels:@[] trackingMode:NSSegmentSwitchTrackingSelectOne
+                                                        target:self action:@selector(onLevelSelected:)];
+    _levelSeg.controlSize = NSControlSizeSmall;
+    _levelSeg.font = captionFont();
+    _levelSeg.segmentDistribution = NSSegmentDistributionFillEqually;
+    [_levelPickerRow addSubview:_levelSeg];
+    _levelReadback = addLabel(_levelPickerRow, digitFont(10.5, NSFontWeightMedium), [NSColor secondaryLabelColor],
+                              NSTextAlignmentRight, NSZeroRect);
+    [_controlsCard addSubview:_levelPickerRow];
     [_dashboardGroup addSubview:_controlsCard];
 
     _switchCard = [[ErhaiBentoCardView alloc] initWithFrame:NSZeroRect];
@@ -1602,24 +1651,106 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     return kToggleHeight;
 }
 
+- (nullable ErhaiControl *)expandedLevelControl {
+    if (!_expandedControlID) return nil;
+    for (ErhaiControlButton *b in _controlButtons) {
+        ErhaiControl *c = b.control;
+        if (c.available && c.levels.count > 0 && [_store control:c.identifier inBar:NO] &&
+            [c.identifier isEqualToString:_expandedControlID]) {
+            return c;
+        }
+    }
+    return nil;
+}
+
+- (void)layoutLevelPickerContents {
+    CGFloat width = kInnerWidth - 2 * kInset;
+    CGFloat readW = MAX(56.0, labelWidth(_levelReadback, _levelReadback.stringValue) + 4.0);
+    readW = MIN(readW, floor(width * 0.35));
+    _levelReadback.frame = NSMakeRect(width - readW, 5.0, readW, 14.0);
+    CGFloat segW = MAX(100.0, width - readW - 8.0);
+    _levelSeg.frame = NSMakeRect(0, 1.0, segW, 22.0);
+}
+
+- (void)syncLevelPicker {
+    ErhaiControl *control = [self expandedLevelControl];
+    if (!control) {
+        _levelPickerRow.hidden = YES;
+        return;
+    }
+    NSArray<ErhaiControlLevel *> *levels = control.levels;
+    if ((NSUInteger)_levelSeg.segmentCount != levels.count) {
+        _levelSeg.segmentCount = (NSInteger)levels.count;
+    }
+    NSInteger selectedIdx = -1;
+    for (NSUInteger i = 0; i < levels.count; ++i) {
+        [_levelSeg setLabel:levels[i].label forSegment:(NSInteger)i];
+        if (levels[i].value == control.selectedLevel) selectedIdx = (NSInteger)i;
+    }
+    _levelSeg.selectedSegment = selectedIdx;
+    NSString *unit = control.levelUnit;
+    NSInteger readVal = control.reportedLevel;
+    if (readVal > 0) {
+        _levelReadback.stringValue = unit.length > 0
+            ? [NSString stringWithFormat:@"%ld %@", (long)readVal, unit]
+            : [NSString stringWithFormat:@"%ld", (long)readVal];
+    } else {
+        _levelReadback.stringValue = @"--";
+    }
+    if (!_levelPickerRow.hidden) [self layoutLevelPickerContents];
+}
+
+- (void)onLevelSelected:(NSSegmentedControl *)seg {
+    ErhaiControl *control = [self expandedLevelControl];
+    NSInteger idx = seg.selectedSegment;
+    if (!control || idx < 0 || (NSUInteger)idx >= control.levels.count) return;
+    [control selectLevel:control.levels[(NSUInteger)idx].value];
+    [self syncLevelPicker];
+}
+
 // Up to four buttons a row, evenly spread across the card.
 - (CGFloat)layoutControlsCard {
     NSMutableArray<ErhaiControlButton *> *visible = [NSMutableArray array];
     for (ErhaiControlButton *b in _controlButtons) {
-        b.hidden = ![_store control:b.control.identifier inBar:NO];
+        b.hidden = !b.control.available || ![_store control:b.control.identifier inBar:NO];
         if (!b.hidden) [visible addObject:b];
     }
-    if (visible.count == 0) return 0.0;
+    if (visible.count == 0) {
+        _levelPickerRow.hidden = YES;
+        return 0.0;
+    }
+    ErhaiControl *expanded = [self expandedLevelControl];
+    NSUInteger expandedRow = NSNotFound;
+    for (NSUInteger i = 0; i < visible.count; ++i) {
+        BOOL isExpanded = expanded && [visible[i].control.identifier isEqualToString:expanded.identifier];
+        visible[i].pickerExpanded = isExpanded;
+        [visible[i] refresh];
+        if (isExpanded) expandedRow = i / kControlsPerRow;
+    }
     CGFloat columnW = floor((kInnerWidth - 2 * kGap) / (CGFloat)kControlsPerRow);
     for (NSUInteger i = 0; i < visible.count; ++i) {
         NSUInteger row = i / kControlsPerRow, col = i % kControlsPerRow;
         NSUInteger inRow = MIN((NSUInteger)kControlsPerRow, visible.count - row * kControlsPerRow);
         CGFloat x0 = floor((kInnerWidth - columnW * (CGFloat)inRow) / 2.0);
-        visible[i].frame = NSMakeRect(x0 + columnW * (CGFloat)col, kInset + (kControlHeight + 10.0) * (CGFloat)row,
+        CGFloat extraY = (expandedRow != NSNotFound && row > expandedRow) ? kLevelPickerHeight : 0.0;
+        visible[i].frame = NSMakeRect(x0 + columnW * (CGFloat)col,
+                                      kInset + (kControlHeight + 10.0) * (CGFloat)row + extraY,
                                       columnW, kControlHeight);
     }
     NSUInteger rows = (visible.count + kControlsPerRow - 1) / kControlsPerRow;
-    return kInset + (kControlHeight + 10.0) * (CGFloat)rows;
+    CGFloat totalH = kInset + (kControlHeight + 10.0) * (CGFloat)rows;
+    if (expandedRow != NSNotFound) {
+        [self syncLevelPicker];
+        CGFloat pickerY = kInset + (kControlHeight + 10.0) * (CGFloat)(expandedRow + 1) - 2.0;
+        CGFloat width = kInnerWidth - 2 * kInset;
+        _levelPickerRow.hidden = NO;
+        _levelPickerRow.frame = NSMakeRect(kInset, pickerY, width, 24.0);
+        [self layoutLevelPickerContents];
+        totalH += kLevelPickerHeight;
+    } else {
+        _levelPickerRow.hidden = YES;
+    }
+    return totalH;
 }
 
 // The targets two to a row, a row stretched when alone, below the pending banner when a restart is pending.
@@ -1676,7 +1807,20 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
 #pragma mark - Updates
 
 - (void)updateControls {
-    for (ErhaiControlButton *b in _controlButtons) [b refresh];
+    if (!self.isViewLoaded) return;
+    BOOL visibilityChanged = NO;
+    for (ErhaiControlButton *b in _controlButtons) {
+        BOOL shouldHide = !b.control.available || ![_store control:b.control.identifier inBar:NO];
+        if (b.hidden != shouldHide) visibilityChanged = YES;
+        [b refresh];
+    }
+    BOOL pickerShouldHide = [self expandedLevelControl] == nil;
+    if (_levelPickerRow.hidden != pickerShouldHide) visibilityChanged = YES;
+    if (visibilityChanged) {
+        [self relayout];
+    } else if (!pickerShouldHide) {
+        [self syncLevelPicker];
+    }
 }
 
 #pragma mark - Snapshot

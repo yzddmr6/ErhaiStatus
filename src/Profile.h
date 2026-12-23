@@ -23,14 +23,32 @@ typedef NS_ENUM(NSInteger, ErhaiNetLinkKind) {
 - (nullable NSString *)string;
 @end
 
+typedef NS_ENUM(NSInteger, ErhaiControlKind) {
+    ErhaiControlKindPreferenceToggle = 0,
+    ErhaiControlKindIOKitLevel,
+};
+
+@interface ErhaiControlLevel : NSObject
+@property (nonatomic, readonly, copy) NSString *label;
+@property (nonatomic, readonly) NSInteger value;
+@end
+
 @interface ErhaiControlSpec : NSObject
 @property (nonatomic, readonly, copy) NSString *identifier;
+@property (nonatomic, readonly) ErhaiControlKind kind;
 @property (nonatomic, readonly, copy) NSString *label;
 @property (nonatomic, readonly, copy) NSString *symbol;
-@property (nonatomic, readonly, copy) NSString *domain;
-@property (nonatomic, readonly, copy) NSString *key;
+@property (nonatomic, readonly, copy, nullable) NSString *domain;
+@property (nonatomic, readonly, copy, nullable) NSString *key;
 @property (nonatomic, readonly) BOOL invert;
 @property (nonatomic, readonly, copy, nullable) NSString *notify;
+@property (nonatomic, readonly, nullable) ErhaiService *service;
+@property (nonatomic, readonly, copy, nullable) NSString *setKey;
+@property (nonatomic, readonly, copy, nullable) NSString *litKey;
+@property (nonatomic, readonly, copy, nullable) NSString *levelKey;
+@property (nonatomic, readonly, copy, nullable) NSString *unit;
+@property (nonatomic, readonly) NSInteger defaultLevel;
+@property (nonatomic, readonly, copy) NSArray<ErhaiControlLevel *> *levels;
 @end
 
 @interface ErhaiBootTarget : NSObject

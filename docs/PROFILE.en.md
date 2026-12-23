@@ -99,20 +99,39 @@ Three more keys are not sources:
 
 ## controls
 
-An array of switches, shown among the panel's quick controls and optionally as their own menu bar items. There is one kind for now: `preference-toggle`, which turns a boolean in a preferences domain on and off.
+An array of switches, shown among the panel's quick controls and optionally as their own menu bar items. Two kinds are supported: `preference-toggle` (turns a boolean in a preferences domain on and off) and `iokit-level` (controls an on/off value and level picker through an IOKit service property and reads back the actual level).
+
+Common keys:
 
 | Key | Description |
 |---|---|
 | `id` | The identifier, also used for the control's placement in `default_prefs`. |
-| `kind` | `preference-toggle`. |
+| `kind` | `preference-toggle` or `iokit-level`. |
 | `label` | The name shown, by language if needed. |
-| `symbol` | An SF Symbols name, by default `switch.2`. |
+| `symbol` | An SF Symbols name, by default `switch.2` (`slider.horizontal.3` for `iokit-level`). |
+
+For `preference-toggle`:
+
+| Key | Description |
+|---|---|
 | `domain` | The preferences domain, such as `org.example.daemon`. |
 | `key` | The boolean key in that domain. |
 | `invert` | When `true`, the switch is on while the key is false. |
 | `notify` | An optional Darwin notification name: posted after a change, and on receipt the app reads the key again. |
 
-An entry without `id`, `label`, `domain` or `key` is ignored.
+For `iokit-level`:
+
+| Key | Description |
+|---|---|
+| `service` | IOKit class name that receives requests and publishes state. Hidden when the service is absent. |
+| `set_key` | Property written through `IORegistryEntrySetCFProperties` (`0` turns off). |
+| `lit_key` | Boolean or integer property read back for on/off state. |
+| `level_key` | Numeric property read back for the actual active level (showing thermal derating when lower than requested). |
+| `unit` | Optional unit suffix shown next to the readback value, such as `mA`. |
+| `default_level` | Optional integer in `1..INT32_MAX` used when turning on (defaults to the last entry in `levels`; need not appear in `levels`). |
+| `levels` | Non-empty array of `{ label, value }` objects; `label` may be localized, `value` must be an integer in `1..INT32_MAX` (booleans and floats are rejected). |
+
+Entries missing required keys, with an unknown `kind`, an empty `levels` array, or `value` / `default_level` outside `1..INT32_MAX` (or boolean/float) are ignored.
 
 ## boot_switch
 

@@ -295,7 +295,7 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
 - (void)rebuildControlItems {
     if (!_controlItems) _controlItems = [NSMutableDictionary dictionary];
     for (ErhaiControl *control in _controls) {
-        BOOL wanted = [_store control:control.identifier inBar:YES];
+        BOOL wanted = control.available && [_store control:control.identifier inBar:YES];
         NSStatusItem *item = _controlItems[control.identifier];
         if (wanted && !item) {
             item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
@@ -324,8 +324,8 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
 }
 
 - (void)controlChanged {
+    [self rebuildControlItems];
     [_popoverController updateControls];
-    [self refreshControlItems];
 }
 
 #pragma mark - Sparklines & Bar Image

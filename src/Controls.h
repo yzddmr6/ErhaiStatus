@@ -17,9 +17,15 @@ typedef NS_ENUM(NSInteger, ErhaiControlState) {
 @property (nonatomic, readonly, copy) NSString *label;
 @property (nonatomic, readonly, copy) NSString *symbol;
 @property (nonatomic, readonly) ErhaiControlState state;
+@property (nonatomic, readonly) BOOL available;
+@property (nonatomic, readonly, copy) NSArray<ErhaiControlLevel *> *levels;
+@property (nonatomic, readonly) NSInteger selectedLevel;
+@property (nonatomic, readonly) NSInteger reportedLevel;
+@property (nonatomic, readonly, copy) NSString *levelUnit;
 // Called on the main queue whenever the state may have changed.
 @property (nonatomic, copy, nullable) void (^onChange)(void);
 - (void)toggle;
+- (void)selectLevel:(NSInteger)level;
 - (void)refresh;
 @end
 

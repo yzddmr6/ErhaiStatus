@@ -24,3 +24,21 @@ for language in en zh-Hans; do
     "$out/popover_test" -AppleLanguages "($language)" -ProfilePath "$root/docs/examples/onepluspad-2pro.json5"
     echo "popover_test ($language): passed"
 done
+cat > "$out/invalid-controls.json5" <<'EOF'
+{
+  schema: 1,
+  controls: [
+    { id: "missing-service", kind: "iokit-level", label: "A", set_key: "s", lit_key: "l", level_key: "v", levels: [{ label: "50%", value: 50 }] },
+    { id: "empty-levels", kind: "iokit-level", label: "B", service: "Foo", set_key: "s", lit_key: "l", level_key: "v", levels: [] },
+    { id: "zero-value", kind: "iokit-level", label: "C", service: "Foo", set_key: "s", lit_key: "l", level_key: "v", levels: [{ label: "0%", value: 0 }] },
+    { id: "float-value", kind: "iokit-level", label: "D", service: "Foo", set_key: "s", lit_key: "l", level_key: "v", levels: [{ label: "1.5", value: 1.5 }] },
+    { id: "bad-default", kind: "iokit-level", label: "E", service: "Foo", set_key: "s", lit_key: "l", level_key: "v", default_level: -1, levels: [{ label: "100%", value: 100 }] },
+    { id: "bool-value", kind: "iokit-level", label: "F", service: "Foo", set_key: "s", lit_key: "l", level_key: "v", levels: [{ label: "T", value: true }] },
+    { id: "bool-default", kind: "iokit-level", label: "G", service: "Foo", set_key: "s", lit_key: "l", level_key: "v", default_level: true, levels: [{ label: "100%", value: 100 }] },
+    { id: "too-big-value", kind: "iokit-level", label: "H", service: "Foo", set_key: "s", lit_key: "l", level_key: "v", levels: [{ label: "BIG", value: 3000000000 }] },
+    { id: "unknown-kind", kind: "magic", label: "I" },
+  ],
+}
+EOF
+"$out/popover_test" --expect-empty-controls -ProfilePath "$out/invalid-controls.json5"
+echo "popover_test (invalid-controls): passed"

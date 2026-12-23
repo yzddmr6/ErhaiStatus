@@ -3,9 +3,18 @@
 #import "StatusFormat.h"
 #import <AppKit/AppKit.h>
 #include <ApplicationServices/ApplicationServices.h>
+#include <IOKit/IOMessage.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <notify.h>
+#include <os/log.h>
 #include <stdatomic.h>
+
+static os_log_t controlLog(void) {
+    static os_log_t log;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ log = os_log_create(NSBundle.mainBundle.bundleIdentifier.UTF8String ?: "", "controls"); });
+    return log;
+}
 
 // Exported by CoreGraphics and IOKit without a header; Scroll Reverser and LinearMouse use the same calls.
 typedef struct __IOHIDEvent *ErhaiHIDEventRef;
@@ -30,7 +39,31 @@ extern void IOHIDEventSetFloatValue(ErhaiHIDEventRef event, uint32_t field, doub
     return ErhaiControlOff;
 }
 
+- (BOOL)available {
+    return YES;
+}
+
+- (NSArray<ErhaiControlLevel *> *)levels {
+    return @[];
+}
+
+- (NSInteger)selectedLevel {
+    return 0;
+}
+
+- (NSInteger)reportedLevel {
+    return 0;
+}
+
+- (NSString *)levelUnit {
+    return @"";
+}
+
 - (void)toggle {
+}
+
+- (void)selectLevel:(NSInteger)level {
+    (void)level;
 }
 
 - (void)refresh {
@@ -104,6 +137,197 @@ extern void IOHIDEventSetFloatValue(ErhaiHIDEventRef event, uint32_t field, doub
 }
 
 @end
+
+#pragma mark - IOKit level control
+
+@interface ErhaiIOKitLevelControl : ErhaiControl
+@end
+
+static void iokitLevelMatched(void *refCon, io_iterator_t iterator);
+static void iokitLevelInterest(void *refCon, io_service_t service, uint32_t messageType, void *messageArgument);
+
+@implementation ErhaiIOKitLevelControl {
+    ErhaiControlSpec *_spec;
+    IONotificationPortRef _notifyPort;
+    io_iterator_t _matchIter;
+    io_object_t _interestNote;
+    io_service_t _service;
+    BOOL _lit;
+    NSInteger _selectedLevel;
+    NSInteger _reportedLevel;
+}
+
+- (instancetype)initWithSpec:(ErhaiControlSpec *)spec {
+    self = [super init];
+    if (!self) return nil;
+    _spec = spec;
+    self.identifier = spec.identifier;
+    self.label = spec.label;
+    self.symbol = spec.symbol;
+    _selectedLevel = spec.defaultLevel;
+    [self startWatching];
+    return self;
+}
+
+- (void)dealloc {
+    if (_interestNote) IOObjectRelease(_interestNote);
+    if (_matchIter) IOObjectRelease(_matchIter);
+    if (_service) IOObjectRelease(_service);
+    if (_notifyPort) IONotificationPortDestroy(_notifyPort);
+}
+
+- (void)startWatching {
+    _notifyPort = IONotificationPortCreate(kIOMainPortDefault);
+    if (!_notifyPort) return;
+    CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(_notifyPort), kCFRunLoopCommonModes);
+    CFMutableDictionaryRef matching = IOServiceMatching(_spec.service.className.UTF8String);
+    if (!matching ||
+        IOServiceAddMatchingNotification(_notifyPort, kIOMatchedNotification, matching, iokitLevelMatched,
+                                         (__bridge void *)self, &_matchIter) != kIOReturnSuccess) {
+        IONotificationPortDestroy(_notifyPort);
+        _notifyPort = NULL;
+        return;
+    }
+    [self drainMatched:_matchIter];
+}
+
+- (void)drainMatched:(io_iterator_t)iterator {
+    BOOL matched = NO;
+    io_service_t svc;
+    while ((svc = IOIteratorNext(iterator)) != IO_OBJECT_NULL) {
+        if (_service) {
+            IOObjectRelease(svc);
+            continue;
+        }
+        _service = svc;
+        if (_notifyPort) {
+            io_object_t note = IO_OBJECT_NULL;
+            if (IOServiceAddInterestNotification(_notifyPort, _service, kIOGeneralInterest, iokitLevelInterest,
+                                                 (__bridge void *)self, &note) == kIOReturnSuccess) {
+                _interestNote = note;
+            }
+        }
+        [self readProperties];
+        matched = YES;
+    }
+    if (matched) [self changed];
+}
+
+- (void)handleInterest:(uint32_t)messageType {
+    if (messageType == kIOMessageServiceIsTerminated) {
+        if (_interestNote) {
+            IOObjectRelease(_interestNote);
+            _interestNote = IO_OBJECT_NULL;
+        }
+        if (_service) {
+            IOObjectRelease(_service);
+            _service = IO_OBJECT_NULL;
+        }
+        _lit = NO;
+        _reportedLevel = 0;
+        [self changed];
+        return;
+    }
+    if (messageType == kIOMessageServicePropertyChange) {
+        [self readProperties];
+        [self changed];
+    }
+}
+
+- (void)readProperties {
+    if (!_service) {
+        _lit = NO;
+        _reportedLevel = 0;
+        return;
+    }
+    id litObj = ErhaiRegProperty(_service, _spec.litKey);
+    int64_t litInt = 0;
+    _lit = ErhaiRegInt(litObj, &litInt) && litInt != 0;
+    id levelObj = ErhaiRegProperty(_service, _spec.levelKey);
+    int64_t levelInt = 0;
+    BOOL levelIsNum = [levelObj isKindOfClass:[NSNumber class]] &&
+                      CFGetTypeID((__bridge CFTypeRef)levelObj) != CFBooleanGetTypeID();
+    _reportedLevel = (levelIsNum && ErhaiRegInt(levelObj, &levelInt) && levelInt > 0) ? (NSInteger)levelInt : 0;
+}
+
+- (BOOL)available {
+    return _service != IO_OBJECT_NULL;
+}
+
+- (ErhaiControlState)state {
+    return (_service != IO_OBJECT_NULL && _lit) ? ErhaiControlOn : ErhaiControlOff;
+}
+
+- (NSArray<ErhaiControlLevel *> *)levels {
+    return _spec.levels;
+}
+
+- (NSInteger)selectedLevel {
+    return _selectedLevel;
+}
+
+- (NSInteger)reportedLevel {
+    return _reportedLevel;
+}
+
+- (NSString *)levelUnit {
+    return _spec.unit ?: @"";
+}
+
+- (BOOL)writeLevel:(NSInteger)level {
+    if (!_service) return NO;
+    NSDictionary *props = @{ _spec.setKey: @(level) };
+    kern_return_t kr = IORegistryEntrySetCFProperties(_service, (__bridge CFDictionaryRef)props);
+    if (kr != kIOReturnSuccess) {
+        os_log_error(controlLog(), "iokit-level %{public}@ write %ld failed: 0x%x",
+                     self.identifier, (long)level, kr);
+        [self readProperties];
+        [self changed];
+        return NO;
+    }
+    [self readProperties];
+    [self changed];
+    return YES;
+}
+
+- (void)toggle {
+    if (!_service) return;
+    [self readProperties];
+    [self writeLevel:_lit ? 0 : _selectedLevel];
+}
+
+- (void)selectLevel:(NSInteger)level {
+    if (level <= 0) return;
+    if (_service && _lit) {
+        if ([self writeLevel:level]) {
+            _selectedLevel = level;
+            [self changed];
+        }
+        return;
+    }
+    _selectedLevel = level;
+    [self changed];
+}
+
+- (void)refresh {
+    if (!_service) return;
+    BOOL oldLit = _lit;
+    NSInteger oldReported = _reportedLevel;
+    [self readProperties];
+    if (_lit != oldLit || _reportedLevel != oldReported) [self changed];
+}
+
+@end
+
+static void iokitLevelMatched(void *refCon, io_iterator_t iterator) {
+    [(__bridge ErhaiIOKitLevelControl *)refCon drainMatched:iterator];
+}
+
+static void iokitLevelInterest(void *refCon, io_service_t service, uint32_t messageType, void *messageArgument) {
+    (void)service;
+    (void)messageArgument;
+    [(__bridge ErhaiIOKitLevelControl *)refCon handleInterest:messageType];
+}
 
 #pragma mark - Keep awake
 
@@ -350,7 +574,11 @@ static NSString *const kTrustChanged = @"com.apple.accessibility.api";
 NSArray<ErhaiControl *> *ErhaiMakeControls(ErhaiProfile *profile, ErhaiPrefStore *store) {
     NSMutableArray<ErhaiControl *> *controls = [NSMutableArray array];
     for (ErhaiControlSpec *spec in profile.controls) {
-        [controls addObject:[[ErhaiPreferenceControl alloc] initWithSpec:spec]];
+        if (spec.kind == ErhaiControlKindIOKitLevel) {
+            [controls addObject:[[ErhaiIOKitLevelControl alloc] initWithSpec:spec]];
+        } else {
+            [controls addObject:[[ErhaiPreferenceControl alloc] initWithSpec:spec]];
+        }
     }
     [controls addObject:[[ErhaiKeepAwakeControl alloc] init]];
     ErhaiScrollControl *mouse = [[ErhaiScrollControl alloc] initWithBit:kReverseMouse store:store];

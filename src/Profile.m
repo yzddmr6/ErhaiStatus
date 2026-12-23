@@ -47,6 +47,17 @@ static NSString *stringValue(id v) {
     return [v isKindOfClass:[NSString class]] && [v length] > 0 ? v : nil;
 }
 
+static BOOL positiveIntValue(id value, NSInteger *out) {
+    if (![value isKindOfClass:[NSNumber class]]) return NO;
+    CFNumberRef ref = (__bridge CFNumberRef)value;
+    if (CFGetTypeID(ref) == CFBooleanGetTypeID() || CFNumberIsFloatType(ref)) return NO;
+    int64_t n = [value longLongValue];
+    // Align with ErhaiRegInt, which sign-extends 32-bit values.
+    if (n <= 0 || n > INT32_MAX) return NO;
+    *out = (NSInteger)n;
+    return YES;
+}
+
 // A display parameter (an IODisplayParameters member) holds min, max and value: read as a percentage.
 static BOOL numberFromRegistry(id v, double *out) {
     if (![v isKindOfClass:[NSDictionary class]]) return ErhaiRegDouble(v, out);
@@ -197,10 +208,24 @@ typedef NS_ENUM(uint8_t, ErhaiSourceKind) {
 
 @end
 
+@interface ErhaiControlLevel ()
+@property (nonatomic, copy) NSString *label;
+@property (nonatomic) NSInteger value;
+@end
+
+@implementation ErhaiControlLevel
+@end
+
 @interface ErhaiControlSpec ()
-@property (nonatomic, copy) NSString *identifier, *label, *symbol, *domain, *key;
+@property (nonatomic, copy) NSString *identifier, *label, *symbol;
+@property (nonatomic) ErhaiControlKind kind;
+@property (nonatomic, copy, nullable) NSString *domain, *key;
 @property (nonatomic) BOOL invert;
 @property (nonatomic, copy, nullable) NSString *notify;
+@property (nonatomic, nullable) ErhaiService *service;
+@property (nonatomic, copy, nullable) NSString *setKey, *litKey, *levelKey, *unit;
+@property (nonatomic) NSInteger defaultLevel;
+@property (nonatomic, copy) NSArray<ErhaiControlLevel *> *levels;
 @end
 
 @implementation ErhaiControlSpec
@@ -321,24 +346,86 @@ static NSArray<NSString *> *profileCandidates(void) {
     NSMutableArray *controls = [NSMutableArray array];
     for (NSDictionary *c in [root[@"controls"] isKindOfClass:[NSArray class]] ? root[@"controls"] : @[]) {
         if (![c isKindOfClass:[NSDictionary class]]) continue;
-        warnUnknown(c, @[@"id", @"kind", @"label", @"symbol", @"domain", @"key", @"invert", @"notify"], @"a control");
-        ErhaiControlSpec *spec = [[ErhaiControlSpec alloc] init];
         NSString *identifier = stringValue(c[@"id"]);
+        NSString *kind = stringValue(c[@"kind"]);
         NSString *label = stringValue(ErhaiLocalized(c[@"label"]));
-        NSString *domain = stringValue(c[@"domain"]);
-        NSString *key = stringValue(c[@"key"]);
-        if (![c[@"kind"] isEqual:@"preference-toggle"] || !identifier || !label || !domain || !key) {
-            os_log(profileLog(), "ignoring control %{public}@: not a complete preference-toggle", identifier ?: @"?");
-            continue;
+        if ([kind isEqual:@"preference-toggle"]) {
+            warnUnknown(c, @[@"id", @"kind", @"label", @"symbol", @"domain", @"key", @"invert", @"notify"], @"a control");
+            NSString *domain = stringValue(c[@"domain"]);
+            NSString *key = stringValue(c[@"key"]);
+            if (!identifier || !label || !domain || !key) {
+                os_log(profileLog(), "ignoring control %{public}@: not a complete preference-toggle", identifier ?: @"?");
+                continue;
+            }
+            ErhaiControlSpec *spec = [[ErhaiControlSpec alloc] init];
+            spec.identifier = identifier;
+            spec.kind = ErhaiControlKindPreferenceToggle;
+            spec.label = label;
+            spec.symbol = stringValue(c[@"symbol"]) ?: @"switch.2";
+            spec.domain = domain;
+            spec.key = key;
+            spec.invert = [c[@"invert"] isEqual:@YES];
+            spec.notify = stringValue(c[@"notify"]);
+            spec.levels = @[];
+            [controls addObject:spec];
+        } else if ([kind isEqual:@"iokit-level"]) {
+            warnUnknown(c, @[@"id", @"kind", @"label", @"symbol", @"service", @"set_key", @"lit_key", @"level_key",
+                             @"unit", @"default_level", @"levels"], @"a control");
+            NSString *cls = stringValue(c[@"service"]);
+            NSString *setKey = stringValue(c[@"set_key"]);
+            NSString *litKey = stringValue(c[@"lit_key"]);
+            NSString *levelKey = stringValue(c[@"level_key"]);
+            NSMutableArray<ErhaiControlLevel *> *levels = [NSMutableArray array];
+            BOOL badLevels = NO;
+            for (id item in [c[@"levels"] isKindOfClass:[NSArray class]] ? c[@"levels"] : @[]) {
+                if (![item isKindOfClass:[NSDictionary class]]) { badLevels = YES; break; }
+                warnUnknown(item, @[@"label", @"value"], @"a control level");
+                NSString *levelLabel = stringValue(ErhaiLocalized(item[@"label"]));
+                NSInteger levelVal = 0;
+                if (!levelLabel || !positiveIntValue(item[@"value"], &levelVal)) {
+                    badLevels = YES;
+                    break;
+                }
+                ErhaiControlLevel *lv = [[ErhaiControlLevel alloc] init];
+                lv.label = levelLabel;
+                lv.value = levelVal;
+                [levels addObject:lv];
+            }
+            NSInteger defaultLevel = 0;
+            id rawDefault = c[@"default_level"];
+            if (rawDefault && rawDefault != [NSNull null]) {
+                if (!positiveIntValue(rawDefault, &defaultLevel)) {
+                    os_log(profileLog(), "ignoring control %{public}@: default_level must be a positive 32-bit integer",
+                           identifier ?: @"?");
+                    continue;
+                }
+            }
+            if (!identifier || !label || !cls || !setKey || !litKey || !levelKey || badLevels || levels.count == 0) {
+                os_log(profileLog(), "ignoring control %{public}@: not a complete iokit-level", identifier ?: @"?");
+                continue;
+            }
+            if (defaultLevel == 0) defaultLevel = levels.lastObject.value;
+            ErhaiService *service = services[cls];
+            if (!service) {
+                service = [[ErhaiService alloc] initWithClass:cls];
+                services[cls] = service;
+            }
+            ErhaiControlSpec *spec = [[ErhaiControlSpec alloc] init];
+            spec.identifier = identifier;
+            spec.kind = ErhaiControlKindIOKitLevel;
+            spec.label = label;
+            spec.symbol = stringValue(c[@"symbol"]) ?: @"slider.horizontal.3";
+            spec.service = service;
+            spec.setKey = setKey;
+            spec.litKey = litKey;
+            spec.levelKey = levelKey;
+            spec.unit = stringValue(c[@"unit"]) ?: @"";
+            spec.defaultLevel = defaultLevel;
+            spec.levels = [levels copy];
+            [controls addObject:spec];
+        } else {
+            os_log(profileLog(), "ignoring control %{public}@: unknown kind %{public}@", identifier ?: @"?", kind ?: @"?");
         }
-        spec.identifier = identifier;
-        spec.label = label;
-        spec.symbol = stringValue(c[@"symbol"]) ?: @"switch.2";
-        spec.domain = domain;
-        spec.key = key;
-        spec.invert = [c[@"invert"] isEqual:@YES];
-        spec.notify = stringValue(c[@"notify"]);
-        [controls addObject:spec];
     }
     _controls = [controls copy];
 

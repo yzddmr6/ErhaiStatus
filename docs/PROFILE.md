@@ -99,20 +99,39 @@ App 启动时读一次配置，按下面的顺序取第一个能读到、`schema
 
 ## controls
 
-一个数组，每项是一个开关，显示在面板的快捷开关里，也可以单独放到菜单栏。目前只有一种：`preference-toggle`，开关一个偏好设置里的布尔值。
+一个数组，每项是一个开关，显示在面板的快捷开关里，也可以单独放到菜单栏。支持两种：`preference-toggle`（开关一个偏好设置里的布尔值）和 `iokit-level`（通过 IOKit 服务属性控制开关与多档位，并读回实际值）。
+
+通用字段：
 
 | 键 | 说明 |
 |---|---|
 | `id` | 标识，同时用于 `default_prefs` 里的显示位置。 |
-| `kind` | `preference-toggle`。 |
+| `kind` | `preference-toggle` 或 `iokit-level`。 |
 | `label` | 显示的名字，可以按语言给。 |
-| `symbol` | SF Symbols 名字，默认 `switch.2`。 |
+| `symbol` | SF Symbols 名字，默认 `switch.2`（`iokit-level` 默认 `slider.horizontal.3`）。 |
+
+`preference-toggle`：
+
+| 键 | 说明 |
+|---|---|
 | `domain` | 偏好设置的域，例如 `org.example.daemon`。 |
 | `key` | 这个域里的布尔键。 |
 | `invert` | 为 `true` 时，键为假表示开关打开。 |
 | `notify` | 可选的 Darwin 通知名。切换后发出这个通知；收到这个通知时重新读取键值。 |
 
-缺 `id`、`label`、`domain` 或 `key` 的项会被忽略。
+`iokit-level`：
+
+| 键 | 说明 |
+|---|---|
+| `service` | 接收请求并发布状态的 IOKit 类名。服务不存在时自动隐藏。 |
+| `set_key` | 通过 `IORegistryEntrySetCFProperties` 写入档位值的属性名（`0` 表示关闭）。 |
+| `lit_key` | 读出当前开关状态的布尔/整数属性名。 |
+| `level_key` | 读出当前实际档位数值的属性名（例如温控降额后的实际输出）。 |
+| `unit` | 可选的显示单位，如 `mA`。 |
+| `default_level` | 可选的默认开启档位（1 到 `INT32_MAX` 的整数，默认为 `levels` 最后一项的值；不必出现在 `levels` 中）。 |
+| `levels` | 非空数组，每项为 `{ label, value }`，`label` 可按语言给，`value` 为 1 到 `INT32_MAX` 的整数（拒绝布尔与浮点数）。 |
+
+缺少必需字段、未知 `kind`、`levels` 为空或 `value` / `default_level` 不是 1 到 `INT32_MAX` 的整数的项会被忽略。
 
 ## boot_switch
 

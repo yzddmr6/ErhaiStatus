@@ -177,9 +177,167 @@ static void testLayout(ErhaiProfile *profile) {
     }
 }
 
-int main(void) {
+@interface ErhaiMockLevelControl : ErhaiControl
+@property (nonatomic, copy) NSString *mockID;
+@property (nonatomic) BOOL mockLit;
+@property (nonatomic) BOOL mockAvailable;
+@property (nonatomic) NSInteger mockSelected;
+@property (nonatomic) NSInteger mockReported;
+@property (nonatomic, copy) NSArray<ErhaiControlLevel *> *mockLevels;
+@property (nonatomic, copy) NSString *mockUnit;
+@end
+
+@implementation ErhaiMockLevelControl
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _mockID = @"mock-level";
+        _mockAvailable = YES;
+        _mockLit = YES;
+        _mockSelected = 1000;
+        _mockReported = 450;
+        _mockUnit = @"mA";
+        _mockLevels = @[];
+    }
+    return self;
+}
+- (NSString *)identifier { return _mockID; }
+- (NSString *)label { return @"Mock Level"; }
+- (NSString *)symbol { return @"flashlight.on.fill"; }
+- (BOOL)available { return _mockAvailable; }
+- (ErhaiControlState)state { return (_mockAvailable && _mockLit) ? ErhaiControlOn : ErhaiControlOff; }
+- (NSArray<ErhaiControlLevel *> *)levels { return _mockLevels; }
+- (NSInteger)selectedLevel { return _mockSelected; }
+- (NSInteger)reportedLevel { return _mockReported; }
+- (NSString *)levelUnit { return _mockUnit; }
+- (void)toggle { _mockLit = !_mockLit; if (self.onChange) self.onChange(); }
+- (void)selectLevel:(NSInteger)level { _mockSelected = level; _mockReported = level; if (self.onChange) self.onChange(); }
+@end
+
+static void testIOKitLevelControl(ErhaiProfile *profile) {
+    // Example profile defines the iokit-level control with 4 positive integer levels.
+    ErhaiControlSpec *levelSpec = nil;
+    for (ErhaiControlSpec *s in profile.controls) {
+        if (s.kind == ErhaiControlKindIOKitLevel) levelSpec = s;
+    }
+    assert(levelSpec != nil);
+    assert(levelSpec.levels.count == 4);
+    assert(levelSpec.defaultLevel == 1000);
+    assert([levelSpec.unit isEqualToString:@"mA"]);
+    assert(levelSpec.service != nil && levelSpec.setKey && levelSpec.litKey && levelSpec.levelKey);
+
+    // On a regular Mac without the IOKit service, ErhaiMakeControls reports available == NO.
+    ErhaiPrefStore *prefs = store(NO, YES);
+    NSArray<ErhaiControl *> *realControls = ErhaiMakeControls(profile, prefs);
+    BOOL sawUnavailableLevel = NO;
+    for (ErhaiControl *ctl in realControls) {
+        if ([ctl.identifier isEqualToString:levelSpec.identifier]) {
+            assert(ctl.levels.count == 4);
+            assert(!ctl.available);
+            sawUnavailableLevel = YES;
+        }
+    }
+    assert(sawUnavailableLevel);
+
+    // Mock an available iokit-level control showing derated readback (450 mA while 1000 mA is selected).
+    ErhaiMockLevelControl *mock = [[ErhaiMockLevelControl alloc] init];
+    mock.mockLevels = levelSpec.levels;
+    ErhaiMetricsCollector *metrics = [[ErhaiMetricsCollector alloc] initWithProfile:profile];
+    ErhaiPanelModel *m = [ErhaiPanelModel modelWithProfile:profile metrics:metrics controls:@[mock]];
+    m.deviceName = @"Tablet Pro";
+    m.macOSLabel = @"macOS 27.2.1";
+    // updateControls before loadView must be a no-op (must not mutate preferredContentSize).
+    ErhaiStatusPopoverController *unloaded = [[ErhaiStatusPopoverController alloc] initWithModel:m store:prefs];
+    [unloaded updateControls];
+    assert(NSEqualSizes(unloaded.preferredContentSize, NSZeroSize));
+
+    ErhaiStatusPopoverController *c = [[ErhaiStatusPopoverController alloc] initWithModel:m store:prefs];
+    (void)c.view;
+    feed(c, 16, 0, 1);
+
+    NSView *card = [c valueForKey:@"controlsCard"];
+    CGFloat collapsedH = NSHeight(card.frame);
+    NSArray *buttons = [c valueForKey:@"controlButtons"];
+    assert(buttons.count == 1);
+    id btn = buttons[0];
+    void (^togglePicker)(ErhaiControl *) = [btn valueForKey:@"onTogglePicker"];
+    assert(togglePicker != nil);
+
+    // Opening while off / reportedLevel == 0 shows "--", and widening to "12500 mW" resizes without truncation.
+    mock.mockLit = NO;
+    mock.mockReported = 0;
+    mock.mockUnit = @"mW";
+    togglePicker(mock);
+    NSView *pickerRow = [c valueForKey:@"levelPickerRow"];
+    NSTextField *readback = [c valueForKey:@"levelReadback"];
+    assert(!pickerRow.hidden);
+    assert([readback.stringValue isEqualToString:@"--"]);
+    mock.mockLit = YES;
+    mock.mockReported = 12500;
+    [c updateControls];
+    assert([readback.stringValue isEqualToString:@"12500 mW"]);
+    assert(truncated(c.view) == 0);
+    mock.mockUnit = @"mA";
+
+    // Reported level reflects derating (450 mA while 1000 mA is selected).
+    mock.mockReported = 450;
+    [c updateControls];
+    assert(NSHeight(card.frame) == collapsedH + 32.0);
+    assertInside(pickerRow, card);
+    assert(truncated(c.view) == 0);
+    assert([readback.stringValue isEqualToString:@"450 mA"]);
+
+    // Selecting a level updates the mock control and readback.
+    NSSegmentedControl *seg = [c valueForKey:@"levelSeg"];
+    assert(seg.segmentCount == 4 && seg.selectedSegment == 3);
+    seg.selectedSegment = 1;
+    [NSApp sendAction:seg.action to:seg.target from:seg];
+    assert(mock.mockSelected == 500);
+    assert([readback.stringValue isEqualToString:@"500 mA"]);
+
+    // Service vanishing hides the control and its picker row cleanly on updateControls.
+    mock.mockAvailable = NO;
+    [c updateControls];
+    assert(pickerRow.hidden);
+    assert(card.hidden);
+
+    // Two-row controls card: expanding a level control on row 0 shifts row 1 down by 32 pt without overlap.
+    mock.mockAvailable = YES;
+    mock.mockLit = YES;
+    mock.mockReported = 500;
+    NSMutableArray<ErhaiControl *> *five = [NSMutableArray arrayWithObject:mock];
+    for (int i = 0; i < 4; ++i) {
+        ErhaiMockLevelControl *extra = [[ErhaiMockLevelControl alloc] init];
+        extra.mockID = [NSString stringWithFormat:@"extra-%d", i];
+        extra.mockLevels = @[];
+        [five addObject:extra];
+    }
+    ErhaiPanelModel *m2 = [ErhaiPanelModel modelWithProfile:profile metrics:metrics controls:five];
+    m2.deviceName = @"Tablet Pro";
+    m2.macOSLabel = @"macOS 27.2.1";
+    ErhaiStatusPopoverController *c2 = [[ErhaiStatusPopoverController alloc] initWithModel:m2 store:prefs];
+    (void)c2.view;
+    feed(c2, 16, 0, 1);
+    NSArray<NSView *> *btns2 = [c2 valueForKey:@"controlButtons"];
+    CGFloat row1Before = NSMinY(btns2[4].frame);
+    void (^toggle2)(ErhaiControl *) = [btns2[0] valueForKey:@"onTogglePicker"];
+    toggle2(mock);
+    NSView *picker2 = [c2 valueForKey:@"levelPickerRow"];
+    assert(NSMinY(btns2[4].frame) == row1Before + 32.0);
+    assert(!NSIntersectsRect(picker2.frame, btns2[4].frame));
+    assertInside(btns2[4], [c2 valueForKey:@"controlsCard"]);
+}
+
+int main(int argc, const char *argv[]) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        for (int i = 1; i < argc; ++i) {
+            if (strcmp(argv[i], "--expect-empty-controls") == 0) {
+                ErhaiProfile *bad = [ErhaiProfile load];
+                assert(bad.controls.count == 0);
+                return 0;
+            }
+        }
         // Run with -ProfilePath naming a profile with a boot switch and controls, and the localizations beside the binary.
         assert(![NSLocalizedString(@"panel.cpu.title", nil) isEqualToString:@"panel.cpu.title"]);
         ErhaiProfile *profile = [ErhaiProfile load];
@@ -227,6 +385,7 @@ int main(void) {
 
         testNothingTruncated(profile);
         testLayout(profile);
+        testIOKitLevelControl(profile);
     }
     return 0;
 }

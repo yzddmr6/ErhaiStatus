@@ -47,6 +47,25 @@
       invert: true,
       notify: "org.erhai.sm8750-rotated.prefs",
     },
+    {
+      id: "torch",
+      kind: "iokit-level",
+      label: { en: "Torch", "zh-Hans": "手电筒" },
+      symbol: "flashlight.on.fill",
+      service: "Sm8750Torch",
+      set_key: "sm8750-torch-set",
+      lit_key: "sm8750-torch-lit",
+      level_key: "sm8750-torch-ma",
+      unit: "mA",
+      default_level: 1000,
+      levels: [
+        // Exact multiples of the 20 mA combined step (4 channels * 5 mA, FlashHw.h).
+        { label: "20%", value: 200 },
+        { label: "50%", value: 500 },
+        { label: "80%", value: 800 },
+        { label: "100%", value: 1000 },
+      ],
+    },
   ],
   boot_switch: {
     iokit: "ErhaiBootMailbox",
