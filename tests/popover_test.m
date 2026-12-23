@@ -183,7 +183,7 @@ static void testLayout(ErhaiProfile *profile) {
 
 @implementation FakeLevelControl
 @synthesize level = _level;
-- (NSString *)identifier { return @"torch"; }
+- (NSString *)identifier { return @"lamp"; }   // beside the profile's own torch
 - (NSString *)label { return @"Flashlight"; }
 - (NSString *)symbol { return @"flashlight.on.fill"; }
 - (NSArray<NSNumber *> *)levels { return @[@100, @300, @600, @1000]; }
