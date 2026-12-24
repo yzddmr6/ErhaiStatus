@@ -5,9 +5,10 @@
 
 ## 1.1.0
 
-2026-12-23
+2026-12-24
 
 - 设备配置新增一种开关 `iokit-level`：控制驱动里有档位的量，例如手电筒。单击开关，打开后在面板里选亮度；设备因过热等原因降低强度时，面板显示实际值。
+- 新增繁体中文界面。感谢 [@SovietBall](https://github.com/SovietBall)（[#1](https://github.com/yzddmr6/ErhaiStatus/pull/1)）。
 
 ## 1.0.1
 

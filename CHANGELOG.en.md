@@ -5,9 +5,10 @@
 
 ## 1.1.0
 
-2026-12-23
+2026-12-24
 
 - A new kind of switch in device profiles, `iokit-level`, controls a driver's quantity that has levels, such as a flashlight. A click turns it on and off, and the panel offers the brightness while it is on; when the device lowers the strength itself, for heat for example, the panel shows the actual value.
+- The interface is now also in Traditional Chinese. Thanks to [@SovietBall](https://github.com/SovietBall) ([#1](https://github.com/yzddmr6/ErhaiStatus/pull/1)).
 
 ## 1.0.1
 
