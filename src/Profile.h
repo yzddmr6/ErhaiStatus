@@ -46,6 +46,8 @@ typedef NS_ENUM(NSInteger, ErhaiNetLinkKind) {
 @property (nonatomic, readonly, copy) NSString *symbol;
 // NO for a target that only names a pending request made elsewhere, such as the boot menu.
 @property (nonatomic, readonly) BOOL button;
+// Set for the target whose restart begins an update of the platform: what the user does after it.
+@property (nonatomic, readonly, copy, nullable) NSString *updateHint;
 @end
 
 @interface ErhaiBootSwitchSpec : NSObject

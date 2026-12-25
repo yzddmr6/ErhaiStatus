@@ -3,6 +3,10 @@
 
 [中文](CHANGELOG.md)
 
+## 1.2.0
+
+- Boot targets in device profiles have a new key, `update`, for a platform that is updated by restarting to that target: while there is a new version, the release notes window offers Restart and Update, which first says what to do after the restart.
+
 ## 1.1.0
 
 2026-12-24

@@ -137,6 +137,7 @@ static NSAttributedString *renderMarkdownDocument(NSString *markdown) {
 
     NSPanel *_panel;
     NSTextView *_textView;
+    NSButton *_restartButton;
 }
 
 - (instancetype)initWithRepository:(NSString *)repository
@@ -346,11 +347,26 @@ static NSAttributedString *renderMarkdownDocument(NSString *markdown) {
     releasesBtn.autoresizingMask = NSViewMaxXMargin | NSViewMaxYMargin;
     [root addSubview:releasesBtn];
 
+    if (self.onRestartToUpdate) {
+        _restartButton = [NSButton buttonWithTitle:L(@"changelog.restartToUpdate")
+                                            target:self
+                                            action:@selector(restartToUpdate:)];
+        _restartButton.bezelStyle = NSBezelStyleRounded;
+        _restartButton.keyEquivalent = @"\r";
+        [_restartButton sizeToFit];
+        const CGFloat width = _restartButton.frame.size.width + 8;
+        _restartButton.frame = NSMakeRect(frame.size.width - 16 - width, 10, width, 24);
+        _restartButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
+        [root addSubview:_restartButton];
+        _panel.minSize = NSMakeSize(MAX(_panel.minSize.width, NSMaxX(releasesBtn.frame) + 8 + width + 16), _panel.minSize.height);
+    }
+
     [_panel center];
 }
 
 - (void)refreshPanelText {
     if (!_textView) return;
+    _restartButton.hidden = _newerReleases.count == 0;
     NSString *markdown = nil;
     if (_state == ErhaiUpdateStateChecking && !_hasFetched) {
         markdown = L(@"changelog.loading");
@@ -390,6 +406,11 @@ static NSAttributedString *renderMarkdownDocument(NSString *markdown) {
 - (void)openUpgradeGuide:(id)sender {
     (void)sender;
     [[NSWorkspace sharedWorkspace] openURL:_upgradeURL];
+}
+
+- (void)restartToUpdate:(id)sender {
+    (void)sender;
+    self.onRestartToUpdate();
 }
 
 - (void)openReleasesPage:(id)sender {

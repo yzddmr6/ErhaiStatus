@@ -239,6 +239,7 @@ typedef NS_ENUM(uint8_t, ErhaiSourceKind) {
 @property (nonatomic, copy, nullable) NSString *presentKey;
 @property (nonatomic, copy) NSString *symbol;
 @property (nonatomic) BOOL button;
+@property (nonatomic, copy, nullable) NSString *updateHint;
 @end
 
 @implementation ErhaiBootTarget
@@ -377,13 +378,14 @@ static NSArray<NSString *> *profileCandidates(void) {
         NSMutableArray *targets = [NSMutableArray array];
         for (NSDictionary *t in [boot[@"targets"] isKindOfClass:[NSArray class]] ? boot[@"targets"] : @[]) {
             if (![t isKindOfClass:[NSDictionary class]] || !stringValue(t[@"id"])) continue;
-            warnUnknown(t, @[@"id", @"label", @"present", @"symbol", @"button"], @"a boot target");
+            warnUnknown(t, @[@"id", @"label", @"present", @"symbol", @"button", @"update"], @"a boot target");
             ErhaiBootTarget *target = [[ErhaiBootTarget alloc] init];
             target.identifier = t[@"id"];
             target.label = stringValue(ErhaiLocalized(t[@"label"])) ?: t[@"id"];
             target.presentKey = stringValue(t[@"present"]);
             target.symbol = stringValue(t[@"symbol"]) ?: @"arrow.clockwise.circle";
             target.button = ![t[@"button"] isEqual:@NO];
+            target.updateHint = stringValue(ErhaiLocalized(t[@"update"]));
             [targets addObject:target];
         }
         NSString *cls = stringValue(boot[@"iokit"]);

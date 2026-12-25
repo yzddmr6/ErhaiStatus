@@ -149,6 +149,7 @@ Each target:
 | `present` | An optional boolean property of the same service; when it is false the target is not shown, for a system that is not installed, for example. |
 | `symbol` | The button's icon, by default `arrow.clockwise.circle`. |
 | `button` | When `false`, no button: the name only shows while such a request, made elsewhere, is pending. |
+| `update` | Optional, for the target whose restart is the first step of updating the platform: what the user does after the restart, by language if needed. While there is a new version, the release notes window has a Restart and Update button; it shows this text first, and on confirmation requests this target and restarts. Give it to one target only. |
 
 Without any of the first five keys, or with no targets, the whole `boot_switch` is ignored.
 

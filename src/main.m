@@ -129,6 +129,11 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
         _platformUpdater.onStateChange = ^{
             [weakSelf refreshUpdateState];
         };
+        for (ErhaiBootTarget *target in _profile.bootSwitch.targets) {
+            if (target.updateHint) _platformUpdater.onRestartToUpdate = ^{
+                [weakSelf restartToUpdate:target];
+            };
+        }
     }
 
     [self buildStatusBarAndPopover];
@@ -769,10 +774,20 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
 
 - (void)popoverRequestBoot:(ErhaiBootTarget *)target {
     if (self.popover.shown) [self.popover performClose:nil];
+    [self restartTo:target title:[NSString stringWithFormat:L(@"switch.confirmTitle"), target.label] text:L(@"switch.confirmBody")];
+}
+
+- (void)restartToUpdate:(ErhaiBootTarget *)target {
+    [self restartTo:target
+              title:[NSString stringWithFormat:L(@"switch.updateTitle"), _platformUpdater.latestAvailableVersion]
+               text:[NSString stringWithFormat:@"%@\n\n%@", target.updateHint, L(@"switch.confirmBody")]];
+}
+
+- (void)restartTo:(ErhaiBootTarget *)target title:(NSString *)title text:(NSString *)text {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleInformational;
-    alert.messageText = [NSString stringWithFormat:L(@"switch.confirmTitle"), target.label];
-    alert.informativeText = L(@"switch.confirmBody");
+    alert.messageText = title;
+    alert.informativeText = text;
     [alert addButtonWithTitle:L(@"switch.confirmButton")];
     [alert addButtonWithTitle:L(@"switch.cancelButton")];
     [NSApp activateIgnoringOtherApps:YES];

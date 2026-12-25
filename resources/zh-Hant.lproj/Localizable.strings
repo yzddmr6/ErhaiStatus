@@ -61,6 +61,7 @@
 "panel.switch.cancel" = "取消";
 
 "switch.confirmTitle" = "要重新啟動到 %@ 嗎？";
+"switch.updateTitle" = "要重新啟動並更新到 %@ 嗎？";
 "switch.confirmBody" = "系統將正常重新啟動；有未儲存工作的 App 會提示你儲存。";
 "switch.confirmButton" = "重新啟動";
 "switch.cancelButton" = "取消";
@@ -100,6 +101,7 @@
 "changelog.notFoundForVersion" = "找不到 %@ 版本的發布紀錄。";
 "changelog.upgradeGuide" = "升級說明…";
 "changelog.releasesPage" = "發布頁面…";
+"changelog.restartToUpdate" = "重新啟動並更新";
 
 "about.menu" = "關於 %@";
 "about.author" = "作者：%@";
