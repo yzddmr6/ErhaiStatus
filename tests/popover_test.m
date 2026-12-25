@@ -234,6 +234,107 @@ static void testLevels(ErhaiProfile *profile) {
     assert(!segments(card) && NSHeight(card.frame) == off);
 }
 
+// Low logical screen heights (e.g. visibleFrame 840 pt in Issue #4) cap the popover height, keep the header
+// pinned above the scroll view, preserve/clamp scroll position across real relayouts, and disable scrolling once content fits.
+static void testMaxHeightAndScroll(ErhaiProfile *profile) {
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(0.0) == 0.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(-100.0) == 0.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(NAN) == 0.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(INFINITY) == 0.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(0.5) == 0.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(840.0) == 792.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(960.0) == 912.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(160.0) == 160.0);
+    assert(ErhaiPopoverMaxHeightForVisibleHeight(200.0) == 180.0);
+
+    FakeLevelControl *torch = [[FakeLevelControl alloc] init];
+    torch.level = 600;
+    ErhaiPrefStore *prefs = store(YES, YES);
+    ErhaiPanelModel *m = model(profile, prefs);
+    m.controls = [m.controls arrayByAddingObject:torch];
+    ErhaiStatusPopoverController *c = [[ErhaiStatusPopoverController alloc] initWithModel:m store:prefs];
+    NSPopover *popover = [[NSPopover alloc] init];
+    popover.contentViewController = c;
+    c.owningPopover = popover;
+    NSView *root = c.view;
+    feed(c, 16, 0, 1);
+
+    CGFloat fullHeight = c.preferredContentSize.height;
+    assert(fullHeight > 840.0);
+    NSScrollView *scroll = [c valueForKey:@"bodyScrollView"];
+    NSView *doc = scroll.documentView;
+    NSView *header = [c valueForKey:@"headerRow"];
+    NSView *container = [c valueForKey:@"container"];
+    assert(header.superview == container && !scroll.hasVerticalScroller);
+
+    // Non-zero NSPopover-assigned origin on root view must stay untouched when maxContentHeight resizes popover.
+    [root setFrameOrigin:NSMakePoint(13.0, 9.0)];
+    NSRect beforeCap = root.frame;
+    CGFloat maxH = ErhaiPopoverMaxHeightForVisibleHeight(840.0);
+    assert(maxH == 792.0);
+    c.maxContentHeight = maxH;
+    assert(c.preferredContentSize.height == maxH);
+    assert(popover.contentSize.height == maxH);
+    assert(NSEqualPoints(root.frame.origin, beforeCap.origin));
+    assert(NSEqualSizes(root.frame.size, beforeCap.size));
+    assert(header.superview == container && NSMinY(header.frame) == 12.0);
+    assert(scroll.hasVerticalScroller);
+    assert(NSEqualRects(scroll.frame, NSMakeRect(0.0, 60.0, 360.0, maxH - 60.0)));
+    assert(NSHeight(doc.frame) == fullHeight - 60.0);
+    assert(truncated(c.view) == 0);
+
+    // Trigger a real relayout while scrolled: torch on -> off shrinks docH by one level row (32 pt),
+    // keeping an in-range offset intact and clamping a bottom offset to the new maxScrollY.
+    [scroll.contentView scrollToPoint:NSMakePoint(0.0, 40.0)];
+    [scroll reflectScrolledClipView:scroll.contentView];
+    torch.level = 0;
+    [c updateControls];
+    CGFloat docAfterShrink = NSHeight(doc.frame);
+    assert(docAfterShrink < fullHeight - 60.0);
+    assert(fabs(scroll.contentView.bounds.origin.y - 40.0) < 0.5);
+
+    torch.level = 600;
+    [c updateControls];
+    CGFloat maxScrollWithRow = MAX(0.0, NSHeight(doc.frame) - NSHeight(scroll.frame));
+    assert(maxScrollWithRow > 32.0);
+    [scroll.contentView scrollToPoint:NSMakePoint(0.0, maxScrollWithRow)];
+    [scroll reflectScrolledClipView:scroll.contentView];
+    torch.level = 0;
+    [c updateControls];
+    CGFloat maxScrollWithoutRow = MAX(0.0, NSHeight(doc.frame) - NSHeight(scroll.frame));
+    assert(maxScrollWithoutRow < maxScrollWithRow);
+    assert(fabs(scroll.contentView.bounds.origin.y - maxScrollWithoutRow) < 0.5);
+
+    // Customize mode resets scroll to the top and scrolls when capped shorter than its height.
+    c.customizeMode = YES;
+    assert(fabs(scroll.contentView.bounds.origin.y) == 0.0);
+    c.maxContentHeight = 400.0;
+    assert(scroll.hasVerticalScroller && c.preferredContentSize.height == 400.0);
+    c.customizeMode = NO;
+
+    // updateMaxHeightForScreen:nil clears maxContentHeight back to 0 (unconstrained).
+    [c updateMaxHeightForScreen:nil];
+    assert(c.maxContentHeight == 0.0 && !scroll.hasVerticalScroller);
+    assert(scroll.contentView.bounds.origin.y == 0.0);
+
+    // INFINITY / NAN clamp to 0 without sticking.
+    c.maxContentHeight = INFINITY;
+    assert(c.maxContentHeight == 0.0);
+    c.maxContentHeight = NAN;
+    assert(c.maxContentHeight == 0.0);
+
+    // Standalone controller (owningPopover == nil) resizes its effect view directly.
+    ErhaiStatusPopoverController *standalone = [[ErhaiStatusPopoverController alloc] initWithModel:m store:prefs];
+    (void)standalone.view;
+    feed(standalone, 16, 0, 1);
+    standalone.maxContentHeight = 400.0;
+    assert(standalone.preferredContentSize.height == 400.0);
+    assert(NSHeight(standalone.view.frame) == 400.0);
+    standalone.maxContentHeight = 0.0;
+    assert(NSHeight(standalone.view.frame) == standalone.preferredContentSize.height);
+    assert(standalone.snapshotPNG.length > 0);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -286,6 +387,7 @@ int main(void) {
         testNothingTruncated(profile);
         testLayout(profile);
         testLevels(profile);
+        testMaxHeightAndScroll(profile);
     }
     return 0;
 }

@@ -184,6 +184,7 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
     if (!ready || self.popover.shown) return;
     self.popover.behavior = NSPopoverBehaviorApplicationDefined;
     self.popover.animates = NO;
+    [_popoverController updateMaxHeightForScreen:btn.window.screen ?: [NSScreen mainScreen]];
     [NSApp activateIgnoringOtherApps:YES];
     [self.popover showRelativeToRect:btn.bounds ofView:btn preferredEdge:NSRectEdgeMinY];
     self.popover.animates = YES;
@@ -368,6 +369,9 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
 - (void)onScreenParametersChange:(NSNotification *)notification {
     (void)notification;
     [_metrics displayChanged];
+    if (_popoverOpen || self.popover.shown) {
+        [_popoverController updateMaxHeightForScreen:self.statusItem.button.window.screen ?: [NSScreen mainScreen]];
+    }
     if ([self isSuspended]) return;
     [self updateStatusBarImage];
 }
@@ -675,6 +679,7 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
             (nowTick - _lastPopoverCloseTick) < 150000000ULL) {
             return;
         }
+        [_popoverController updateMaxHeightForScreen:btn.window.screen ?: [NSScreen mainScreen]];
         [NSApp activateIgnoringOtherApps:YES];
         [self.popover showRelativeToRect:btn.bounds ofView:btn preferredEdge:NSRectEdgeMinY];
     }
@@ -683,6 +688,7 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
 - (void)popoverWillShow:(NSNotification *)notification {
     (void)notification;
     _popoverOpen = YES;
+    [_popoverController updateMaxHeightForScreen:self.statusItem.button.window.screen ?: [NSScreen mainScreen]];
     for (ErhaiControl *control in _controls) [control refresh];
     [self sampleAllForPanel];
     [self updateStatusBarImage];
@@ -794,6 +800,7 @@ static void *kAppearanceKVOContext = &kAppearanceKVOContext;
     (void)sender;
     NSStatusBarButton *btn = self.statusItem.button;
     if (!btn) return;
+    [_popoverController updateMaxHeightForScreen:btn.window.screen ?: [NSScreen mainScreen]];
     _popoverController.customizeMode = YES;
     if (!self.popover.shown) {
         [NSApp activateIgnoringOtherApps:YES];
