@@ -221,15 +221,23 @@ typedef NS_ENUM(uint8_t, ErhaiSourceKind) {
     self.setKey = stringValue(c[@"set"]);
     self.levelKey = stringValue(c[@"level"]);
     if (!className || !self.setKey || !self.levelKey || ![c[@"levels"] isKindOfClass:[NSArray class]]) return NO;
-    NSInteger previous = 0;
+    NSMutableArray<NSNumber *> *parsed = [NSMutableArray array];
+    int64_t previous = 0;
     for (id level in c[@"levels"]) {
-        if (![level isKindOfClass:[NSNumber class]] || [level integerValue] <= previous) return NO;
-        previous = [level integerValue];
+        if (![level isKindOfClass:[NSNumber class]] || [level isKindOfClass:[NSDecimalNumber class]]) return NO;
+        CFTypeRef ref = (__bridge CFTypeRef)level;
+        if (CFGetTypeID(ref) != CFNumberGetTypeID() || CFNumberIsFloatType((CFNumberRef)ref)) return NO;
+        int64_t value = 0;
+        if (!CFNumberGetValue((CFNumberRef)ref, kCFNumberSInt64Type, &value)) return NO;
+        if (value <= previous || value > INT32_MAX) return NO;
+        previous = value;
+        [parsed addObject:@(value)];
     }
-    self.levels = c[@"levels"];
+    if (parsed.count == 0) return NO;
+    self.levels = [parsed copy];
     self.service = services[className] ?: [[ErhaiService alloc] initWithClass:className];
     services[className] = self.service;
-    return self.levels.count > 0;
+    return YES;
 }
 
 @end

@@ -234,6 +234,76 @@ static void testLevels(ErhaiProfile *profile) {
     assert(!segments(card) && NSHeight(card.frame) == off);
 }
 
+static ErhaiProfile *loadTempProfile(NSString *body) {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                      [NSString stringWithFormat:@"erhaistatus-test-%@.json5", NSUUID.UUID.UUIDString]];
+    NSError *err = nil;
+    assert([body writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&err]);
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSDictionary *saved = [defaults volatileDomainForName:NSArgumentDomain];
+    NSMutableDictionary *args = saved ? [saved mutableCopy] : [NSMutableDictionary dictionary];
+    args[@"ProfilePath"] = path;
+    [defaults setVolatileDomain:args forName:NSArgumentDomain];
+    ErhaiProfile *profile = [ErhaiProfile load];
+    if (saved) [defaults setVolatileDomain:saved forName:NSArgumentDomain];
+    else [defaults removeVolatileDomainForName:NSArgumentDomain];
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+    return profile;
+}
+
+static void testLevelProfileValidationAndAbsentService(void) {
+    NSArray<NSString *> *invalid = @[
+        @"[true, 500]",
+        @"[false, 500]",
+        @"[100.5, 500]",
+        @"[100.0, 500]",
+        @"[1e2, 500]",
+        @"[-100, 500]",
+        @"[0, 500]",
+        @"[500, 500]",
+        @"[500, 200]",
+        @"[\"500\"]",
+        @"[null]",
+        @"[2147483648]",
+        @"[18446744073709551617]",
+        @"[]",
+    ];
+    for (NSString *levels in invalid) {
+        // Include a valid sentinel control so a JSON5 parse failure cannot masquerade as rejection.
+        NSString *json = [NSString stringWithFormat:
+            @"{ schema: 1, controls: ["
+             "{ id: \"ok\", kind: \"preference-toggle\", label: \"Ok\", symbol: \"circle\", domain: \"org.erhai.test\", key: \"k\" },"
+             "{ id: \"bad\", kind: \"iokit-level\", label: \"Bad\", symbol: \"sun.max\", "
+             "iokit: \"ErhaiNoSuchServiceForTest\", set: \"Set\", level: \"Level\", levels: %@ }] }", levels];
+        ErhaiProfile *p = loadTempProfile(json);
+        assert(p.controls.count == 1 && [p.controls[0].identifier isEqualToString:@"ok"]);
+    }
+
+    NSString *boundsJson =
+        @"{ schema: 1, controls: [{ id: \"bounds\", kind: \"iokit-level\", label: \"Bounds\", symbol: \"sun.max\", "
+         "iokit: \"ErhaiNoSuchServiceForTest\", set: \"Set\", level: \"Level\", levels: [1, 2147483647] }] }";
+    ErhaiProfile *bounds = loadTempProfile(boundsJson);
+    assert(bounds.controls.count == 1 && [bounds.controls[0].levels isEqual:(@[@1, @2147483647])]);
+
+    NSString *validJson =
+        @"{ schema: 1, controls: [{ id: \"lamp\", kind: \"iokit-level\", label: \"Lamp\", symbol: \"sun.max\", "
+         "iokit: \"ErhaiNoSuchServiceForTest\", set: \"Set\", level: \"Level\", levels: [200, 500, 800, 1000] }] }";
+    ErhaiProfile *valid = loadTempProfile(validJson);
+    assert(valid.controls.count == 1);
+    assert([valid.controls[0].levels isEqual:(@[@200, @500, @800, @1000])]);
+
+    ErhaiPrefStore *prefs = store(NO, YES);
+    NSArray<ErhaiControl *> *controls = ErhaiMakeControls(valid, prefs);
+    ErhaiControl *lamp = controls[0];
+    assert([lamp.identifier isEqualToString:@"lamp"]);
+    assert(lamp.level == 0 && lamp.state == ErhaiControlOff);
+    [lamp refresh];
+    [lamp turnOnAtLevel:500];
+    assert([prefs levelOfControl:@"lamp"] == 0);
+    [lamp toggle];
+    assert(lamp.level == 0 && lamp.state == ErhaiControlOff);
+}
+
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -286,6 +356,7 @@ int main(void) {
         testNothingTruncated(profile);
         testLayout(profile);
         testLevels(profile);
+        testLevelProfileValidationAndAbsentService();
     }
     return 0;
 }

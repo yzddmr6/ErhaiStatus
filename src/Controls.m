@@ -130,6 +130,35 @@ extern void IOHIDEventSetFloatValue(ErhaiHIDEventRef event, uint32_t field, doub
     ErhaiPrefStore *_store;
     IONotificationPortRef _port;
     io_object_t _interest;
+    io_service_t _watched;
+    io_iterator_t _matched;
+}
+
+static void drainIterator(io_iterator_t iterator) {
+    io_object_t item;
+    while ((item = IOIteratorNext(iterator))) IOObjectRelease(item);
+}
+
+static void serviceMatched(void *control, io_iterator_t iterator) {
+    drainIterator(iterator);
+    ErhaiLevelControl *self = (__bridge ErhaiLevelControl *)control;
+    [self refresh];
+}
+
+static void serviceMessage(void *control, io_service_t service, natural_t type, void *argument) {
+    (void)argument;
+    ErhaiLevelControl *self = (__bridge ErhaiLevelControl *)control;
+    if (type == kIOMessageServicePropertyChange) {
+        [self changed];
+    } else if (type == kIOMessageServiceIsTerminated && (!self->_watched || service == self->_watched)) {
+        if (self->_interest) {
+            IOObjectRelease(self->_interest);
+            self->_interest = 0;
+        }
+        self->_watched = 0;
+        [self->_spec.service invalidate];
+        [self refresh];
+    }
 }
 
 - (instancetype)initWithSpec:(ErhaiControlSpec *)spec store:(ErhaiPrefStore *)store {
@@ -141,19 +170,21 @@ extern void IOHIDEventSetFloatValue(ErhaiHIDEventRef event, uint32_t field, doub
     self.label = spec.label;
     self.symbol = spec.symbol;
     _port = IONotificationPortCreate(kIOMainPortDefault);
-    IONotificationPortSetDispatchQueue(_port, dispatch_get_main_queue());
+    if (_port) {
+        IONotificationPortSetDispatchQueue(_port, dispatch_get_main_queue());
+        CFMutableDictionaryRef matching = IOServiceMatching(spec.service.className.UTF8String);
+        if (matching && IOServiceAddMatchingNotification(_port, kIOFirstMatchNotification, matching, serviceMatched,
+                                                         (__bridge void *)self, &_matched) == KERN_SUCCESS) {
+            drainIterator(_matched);
+        }
+    }
     return self;
 }
 
 - (void)dealloc {
+    if (_matched) IOObjectRelease(_matched);
     if (_interest) IOObjectRelease(_interest);
-    IONotificationPortDestroy(_port);
-}
-
-static void serviceMessage(void *control, io_service_t service, natural_t type, void *argument) {
-    (void)service;
-    (void)argument;
-    if (type == kIOMessageServicePropertyChange) [(__bridge ErhaiLevelControl *)control changed];
+    if (_port) IONotificationPortDestroy(_port);
 }
 
 - (NSArray<NSNumber *> *)levels {
@@ -171,17 +202,34 @@ static void serviceMessage(void *control, io_service_t service, natural_t type, 
 
 - (void)refresh {
     io_service_t service = _spec.service.service;
-    if (!_interest && service) {
-        IOServiceAddInterestNotification(_port, service, kIOGeneralInterest, serviceMessage, (__bridge void *)self,
-                                         &_interest);
+    if (_interest && service != _watched) {
+        IOObjectRelease(_interest);
+        _interest = 0;
+        _watched = 0;
+    }
+    if (_port && !_interest && service) {
+        io_object_t interest = 0;
+        kern_return_t kr = IOServiceAddInterestNotification(_port, service, kIOGeneralInterest, serviceMessage,
+                                                            (__bridge void *)self, &interest);
+        if (kr == KERN_SUCCESS) {
+            _interest = interest;
+            _watched = service;
+        } else {
+            NSLog(@"%@: cannot watch %@: %#x", _spec.identifier, _spec.service.className, kr);
+        }
     }
     [self changed];
 }
 
-- (void)request:(NSNumber *)level {
-    kern_return_t kr = IORegistryEntrySetCFProperties(_spec.service.service,
-                                                      (__bridge CFDictionaryRef)@{ _spec.setKey: level });
-    if (kr != KERN_SUCCESS) NSLog(@"%@: %@ refused %@: %#x", _spec.identifier, _spec.service.className, level, kr);
+- (BOOL)request:(NSNumber *)level {
+    io_service_t service = _spec.service.service;
+    if (!service) return NO;
+    kern_return_t kr = IORegistryEntrySetCFProperties(service, (__bridge CFDictionaryRef)@{ _spec.setKey: level });
+    if (kr != KERN_SUCCESS) {
+        NSLog(@"%@: %@ refused %@: %#x", _spec.identifier, _spec.service.className, level, kr);
+        return NO;
+    }
+    return YES;
 }
 
 - (void)toggle {
@@ -191,8 +239,7 @@ static void serviceMessage(void *control, io_service_t service, natural_t type, 
 }
 
 - (void)turnOnAtLevel:(NSInteger)level {
-    [_store setLevel:level ofControl:_spec.identifier];
-    [self request:@(level)];
+    if ([self request:@(level)]) [_store setLevel:level ofControl:_spec.identifier];
 }
 
 @end

@@ -20,6 +20,13 @@
     return _service;
 }
 
+- (void)invalidate {
+    if (_service) {
+        IOObjectRelease(_service);
+        _service = 0;
+    }
+}
+
 @end
 
 id ErhaiRegProperty(io_registry_entry_t entry, NSString *key) {

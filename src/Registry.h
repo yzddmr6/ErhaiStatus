@@ -6,11 +6,12 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // The first service of an IOKit class, looked up until it is found and then kept: the app may start before the
-// driver matches.
+// driver matches. Call invalidate after termination so a reloaded driver can be matched again. Main-queue only.
 @interface ErhaiService : NSObject
 @property (nonatomic, readonly, copy) NSString *className;
 - (instancetype)initWithClass:(NSString *)className;
 - (io_service_t)service;
+- (void)invalidate;
 @end
 
 id _Nullable ErhaiRegProperty(io_registry_entry_t entry, NSString *key);
