@@ -10,6 +10,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+// Maximum popover height that fits within a screen's visibleFrame height with arrow/edge margin.
+CGFloat ErhaiPopoverMaxHeightForVisibleHeight(CGFloat visibleHeight);
+
 // What the panel shows that does not change while the app runs.
 @interface ErhaiPanelModel : NSObject
 + (instancetype)modelWithProfile:(ErhaiProfile *)profile
@@ -51,8 +54,13 @@ NS_ASSUME_NONNULL_BEGIN
 // Whether all parameters show now; the preference only sets it at launch.
 @property (nonatomic, assign) BOOL expanded;
 @property (nonatomic, assign) BOOL launchAtLogin;
+// Maximum height allowed for the popover content; 0 leaves it unconstrained.
+@property (nonatomic, assign) CGFloat maxContentHeight;
 
 - (instancetype)initWithModel:(ErhaiPanelModel *)model store:(ErhaiPrefStore *)store;
+
+// Updates maxContentHeight from the given screen's visibleFrame height (0 if nil).
+- (void)updateMaxHeightForScreen:(nullable NSScreen *)screen;
 
 // After the store changed.
 - (void)prefsChanged;

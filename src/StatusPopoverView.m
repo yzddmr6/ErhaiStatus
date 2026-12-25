@@ -35,6 +35,15 @@ static const CGFloat kButtonRadius = 8.0;
 static const CGFloat kPillRadius = 6.0;
 static const CGFloat kIconRadius = 9.0;
 static const CGFloat kTrackRadius = 4.5;
+// Leaves room for NSPopover's arrow (~13 pt) and vertical breathing room inside visibleFrame.
+static const CGFloat kPopoverScreenMargin = 48.0;
+static const CGFloat kMinPopoverHeight = kContentTop + 120.0;
+
+CGFloat ErhaiPopoverMaxHeightForVisibleHeight(CGFloat visibleHeight) {
+    if (!isfinite(visibleHeight) || visibleHeight <= 0.0) return 0.0;
+    if (visibleHeight <= kMinPopoverHeight) return floor(visibleHeight);
+    return floor(MAX(kMinPopoverHeight, visibleHeight - kPopoverScreenMargin));
+}
 
 static NSFont *textFont(CGFloat size, NSFontWeight weight) {
     return [NSFont systemFontOfSize:size weight:weight];
@@ -1004,6 +1013,8 @@ static const ErhaiFlagBox kPanelBoxes[] = {
 
     NSVisualEffectView *_effectView;
     ErhaiFlippedView *_container;
+    NSScrollView *_bodyScrollView;
+    ErhaiFlippedView *_bodyDocumentView;
 
     ErhaiFlippedView *_headerRow;
     NSTextField *_titleLabel;
@@ -1123,6 +1134,23 @@ static const ErhaiFlagBox kPanelBoxes[] = {
     [_effectView addSubview:_container];
 
     [self buildHeader];
+
+    // Kept NSViewNotSizable so NSPopover resizing _container does not double-apply frame deltas.
+    _bodyScrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    _bodyScrollView.autoresizingMask = NSViewNotSizable;
+    _bodyScrollView.drawsBackground = NO;
+    _bodyScrollView.contentView.drawsBackground = NO;
+    _bodyScrollView.borderType = NSNoBorder;
+    _bodyScrollView.hasVerticalScroller = NO;
+    _bodyScrollView.hasHorizontalScroller = NO;
+    _bodyScrollView.autohidesScrollers = YES;
+    _bodyScrollView.scrollerStyle = NSScrollerStyleOverlay;
+    _bodyScrollView.horizontalScrollElasticity = NSScrollElasticityNone;
+    _bodyScrollView.verticalScrollElasticity = NSScrollElasticityNone;
+    _bodyDocumentView = [[ErhaiFlippedView alloc] initWithFrame:NSZeroRect];
+    _bodyScrollView.documentView = _bodyDocumentView;
+    [_container addSubview:_bodyScrollView];
+
     [self buildDashboard];
     [self buildCustomize];
     [self syncCustomize];
@@ -1201,7 +1229,7 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
 
 - (void)buildDashboard {
     _dashboardGroup = [[ErhaiFlippedView alloc] initWithFrame:NSZeroRect];
-    [_container addSubview:_dashboardGroup];
+    [_bodyDocumentView addSubview:_dashboardGroup];
     __weak typeof(self) weakSelf = self;
 
     _emptyHintCard = [[ErhaiBentoCardView alloc] initWithFrame:NSZeroRect];
@@ -1391,7 +1419,7 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
 
 - (void)buildCustomize {
     _customizeGroup = [[ErhaiFlippedView alloc] initWithFrame:NSZeroRect];
-    [_container addSubview:_customizeGroup];
+    [_bodyDocumentView addSubview:_customizeGroup];
     _flagBoxes = [NSMutableArray array];
     __weak typeof(self) weakSelf = self;
 
@@ -1526,11 +1554,24 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
 
 #pragma mark - Layout
 
+- (void)setMaxContentHeight:(CGFloat)maxContentHeight {
+    CGFloat clamped = (isfinite(maxContentHeight) && maxContentHeight > 0.0) ? maxContentHeight : 0.0;
+    if (fabs(_maxContentHeight - clamped) < 0.5) return;
+    _maxContentHeight = clamped;
+    if (self.isViewLoaded) [self relayout];
+}
+
+- (void)updateMaxHeightForScreen:(NSScreen *)screen {
+    self.maxContentHeight = screen ? ErhaiPopoverMaxHeightForVisibleHeight(screen.visibleFrame.size.height) : 0.0;
+}
+
 - (void)setCustomizeMode:(BOOL)customizeMode {
     if (_customizeMode == customizeMode) return;
     _customizeMode = customizeMode;
     if (!self.isViewLoaded) return;
     [self syncCustomize];
+    [_bodyScrollView.contentView scrollToPoint:NSZeroPoint];
+    [_bodyScrollView reflectScrolledClipView:_bodyScrollView.contentView];
     [self relayout];
 }
 
@@ -1541,13 +1582,34 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
 }
 
 // Stacks the visible cards, each laid out by its own method, and sizes the popover to them.
+// Caps total height to maxContentHeight when set, scrolling only the body below the pinned header.
 - (void)relayout {
     [self layoutHeader];
     CGFloat bodyH = _customizeMode ? [self layoutCustomize] : [self layoutDashboard];
     _dashboardGroup.hidden = _customizeMode;
     _customizeGroup.hidden = !_customizeMode;
-    (_customizeMode ? _customizeGroup : _dashboardGroup).frame = NSMakeRect(kPadX, kContentTop, kInnerWidth, bodyH);
-    NSSize size = NSMakeSize(kPopoverWidth, kContentTop + bodyH + kPadX);
+    (_customizeMode ? _customizeGroup : _dashboardGroup).frame = NSMakeRect(kPadX, 0.0, kInnerWidth, bodyH);
+    CGFloat docH = bodyH + kPadX;
+    CGFloat fullHeight = kContentTop + docH;
+    CGFloat height = fullHeight;
+    if (_maxContentHeight > 0.0 && fullHeight > _maxContentHeight) {
+        height = MAX(kContentTop + kPadX + 1.0, floor(_maxContentHeight));
+    }
+    BOOL scrollable = height < fullHeight;
+    CGFloat viewportH = height - kContentTop;
+    _bodyScrollView.frame = NSMakeRect(0.0, kContentTop, kPopoverWidth, viewportH);
+    _bodyDocumentView.frame = NSMakeRect(0.0, 0.0, kPopoverWidth, docH);
+    _bodyScrollView.hasVerticalScroller = scrollable;
+    _bodyScrollView.verticalScrollElasticity = scrollable ? NSScrollElasticityAllowed : NSScrollElasticityNone;
+    CGFloat maxScrollY = MAX(0.0, docH - viewportH);
+    CGFloat currentY = _bodyScrollView.contentView.bounds.origin.y;
+    CGFloat scrollY = scrollable ? MIN(MAX(0.0, currentY), maxScrollY) : 0.0;
+    if ((!scrollable && currentY != 0.0) || fabs(currentY - scrollY) > 0.5) {
+        [_bodyScrollView.contentView scrollToPoint:NSMakePoint(0.0, scrollY)];
+    }
+    [_bodyScrollView reflectScrolledClipView:_bodyScrollView.contentView];
+
+    NSSize size = NSMakeSize(kPopoverWidth, height);
     // NSPopover resizes its window and content view itself; resizing the content view first leaves it believing the
     // size already matches, so expanding would clip the top.
     self.preferredContentSize = size;
