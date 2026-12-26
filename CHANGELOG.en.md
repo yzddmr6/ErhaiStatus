@@ -6,6 +6,7 @@
 ## 1.2.0
 
 - Boot targets in device profiles have a new key, `update`, for a platform that is updated by restarting to that target: while there is a new version, the release notes window offers Restart and Update, which first says what to do after the restart.
+- On a display scaled so large that the panel does not fit, its title row is no longer pushed off the screen: the row stays and what is below it scrolls. Thanks to [@cyq1017](https://github.com/cyq1017) ([#5](https://github.com/yzddmr6/ErhaiStatus/pull/5)).
 
 ## 1.1.0
 
