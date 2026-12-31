@@ -2,6 +2,7 @@
 // Apple Control Center–style Bento popover implementation for ErhaiStatus.
 #import "StatusPopoverView.h"
 #import "StatusFormat.h"
+#import "Supply.h"
 #include <math.h>
 #include <string.h>
 
@@ -1064,6 +1065,8 @@ static const ErhaiFlagBox kPanelBoxes[] = {
     NSTextField *_netPacketsRow;
 
     ErhaiBentoCardView *_powerCard;
+    ErhaiSupply *_supply;
+    NSButton *_supplyButton;
     NSImageView *_powerSymbolView;
     NSTextField *_powerStateLabel;
     ErhaiPillView *_powerBadgePill;
@@ -1350,9 +1353,80 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     [_netCard addSubview:_netDetail];
 }
 
+- (BOOL)refreshSupply {
+    SupplyReading r;
+    BOOL hidden = !_batteryInstalled || ![_supply read:&r];
+    BOOL changed = _supplyButton.hidden != hidden;
+    _supplyButton.hidden = hidden;
+    if (hidden) return changed;
+    NSString *title = nil;
+    switch (supplyMode(r)) {
+        case SupplyNormal: title = L(@"supply.normal"); break;
+        case SupplyLimited: title = [NSString stringWithFormat:L(@"supply.limit"), r.limit]; break;
+        case SupplyHeld: title = L(@"supply.held"); break;
+        case SupplyBypass: title = L(@"supply.active"); break;
+        case SupplyPending: title = L(@"supply.pending"); break;
+        case SupplyBattery: title = L(@"supply.battery"); break;
+    }
+    _supplyButton.title = [title stringByAppendingString:@"  ▾"];
+    return changed;
+}
+
+- (void)showSupply:(NSButton *)sender {
+    SupplyReading r;
+    if (![_supply read:&r]) return;
+    NSMenu *menu = [NSMenu new];
+    menu.autoenablesItems = NO;
+    int target = bypassTarget(r);
+    NSString *text = target ? [NSString stringWithFormat:L(@"supply.start"), target] : L(@"supply.unavailable");
+    NSMenuItem *start = [menu addItemWithTitle:text action:@selector(changeLimit:) keyEquivalent:@""];
+    start.target = self;
+    start.tag = target;
+    start.enabled = target && r.limit != target;
+    int previous = [_supply previousLimitFor:r];
+    NSString *restore = previous ? [NSString stringWithFormat:L(@"supply.restore"), previous] : L(@"supply.clear");
+    NSMenuItem *stop = [menu addItemWithTitle:restore action:@selector(changeLimit:) keyEquivalent:@""];
+    stop.target = self;
+    stop.tag = -previous;
+    stop.enabled = r.limit >= 55 && r.limit < 100;
+    start.representedObject = stop.representedObject = @(r.limit);
+    [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *input = [menu addItemWithTitle:L(r.requested ? @"supply.resume" : @"supply.pause")
+                                         action:@selector(changeInput:) keyEquivalent:@""];
+    input.target = self;
+    input.tag = !r.requested;
+    input.enabled = r.requested || maySuspend(r);
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSHeight(sender.bounds)) inView:sender];
+}
+
+- (void)supplyError {
+    NSAlert *alert = [NSAlert new];
+    alert.messageText = L(@"supply.error");
+    [alert runModal];
+}
+
+- (void)changeLimit:(NSMenuItem *)item {
+    SupplyReading r;
+    if (![_supply read:&r] || r.limit != [item.representedObject intValue] ||
+        (item.tag > 0 && item.tag != bypassTarget(r))) {
+        [self supplyError];
+        return;
+    }
+    if (![_supply setLimit:(int)ABS(item.tag) restoring:item.tag <= 0 from:r]) [self supplyError];
+}
+
+- (void)changeInput:(NSMenuItem *)item {
+    if (![_supply suspendInput:item.tag != 0]) [self supplyError];
+}
+
 - (void)buildPowerCard {
     _powerCard = [[ErhaiBentoCardView alloc] initWithFrame:NSZeroRect];
     [_dashboardGroup addSubview:_powerCard];
+    _supply = [ErhaiSupply new];
+    _supplyButton = [NSButton buttonWithTitle:@"" target:self action:@selector(showSupply:)];
+    _supplyButton.controlSize = NSControlSizeSmall;
+    _supplyButton.hidden = YES;
+    [_powerCard addSubview:_supplyButton];
     _powerSymbolView = makeSymbolView(@"battery.100percent", 13.0, [NSColor systemGreenColor]);
     _powerSymbolView.frame = NSMakeRect(kInset, 10.0, 18.0, 18.0);
     [_powerCard addSubview:_powerSymbolView];
@@ -1707,6 +1781,10 @@ static NSTextField *addLabel(NSView *parent, NSFont *font, NSColor *color, NSTex
     _thermalLabel.frame = NSMakeRect(right - thW, rowY, thW, 16.0);
     _thermalDot.frame = NSMakeRect(NSMinX(_thermalLabel.frame) - 9.0, rowY + 4.5, 6.5, 6.5);
     _powerTimeLabel.frame = NSMakeRect(kInset, rowY, NSMinX(_thermalDot.frame) - 4.0 - kInset, 16.0);
+    if (!_supplyButton.hidden) {
+        _supplyButton.frame = NSMakeRect(kInset, rowY + 21.0, kInnerWidth - 2 * kInset, 24.0);
+        rowY += 27.0;
+    }
     return [self heightWithDetail:_powerDetail base:rowY + 27.0 width:kInnerWidth];
 }
 
@@ -2047,6 +2125,7 @@ static NSBitmapImageRep *bitmap(NSSize size, CGFloat scale) {
     BOOL battery = power.valid ? power.batteryInstalled : _batteryInstalled;
     BOOL reshape = battery != _batteryInstalled;
     _batteryInstalled = battery;
+    reshape |= [self refreshSupply];
     NSString *state = thermalText(thermalState);
     _thermalDot.dotColor = levelColor(thermalLevel(thermalState));
     _thermalState = state;

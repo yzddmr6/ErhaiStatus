@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 #import "StatusPopoverView.h"
 #import "StatusFormat.h"
+#import "Supply.h"
 #include <assert.h>
 
 // Preferences come from the registration domain only, so a run writes nothing to the user's defaults.
@@ -111,6 +112,47 @@ static void testNothingTruncated(ErhaiProfile *profile) {
 
 static void assertInside(NSView *view, NSView *parent) {
     assert(NSContainsRect(parent.bounds, view.frame));
+}
+
+// Exercise both layouts without querying or changing the host's charge controls.
+@interface TestSupply : ErhaiSupply
+@property (nonatomic) BOOL available;
+@property (nonatomic) SupplyReading reading;
+@end
+
+@implementation TestSupply
+- (BOOL)read:(SupplyReading *)r {
+    *r = self.reading;
+    return self.available;
+}
+@end
+
+static void testSupply(ErhaiProfile *profile) {
+    for (int expanded = 0; expanded <= 1; ++expanded) {
+        ErhaiStatusPopoverController *c = panel(profile, expanded);
+        TestSupply *supply = [TestSupply new];
+        [c setValue:supply forKey:@"supply"];
+        NSButton *button = [c valueForKey:@"supplyButton"];
+        NSView *card = [c valueForKey:@"powerCard"];
+        feed(c, 16, 0, 1);
+        assert(button.hidden);
+        CGFloat original = NSHeight(card.frame);
+        supply.available = YES;
+        supply.reading = (SupplyReading){ .online = true, .limit = 75, .held = true };
+        feed(c, 16, 0, 1);
+        assert(!button.hidden && NSHeight(card.frame) > original);
+        assertInside(button, card);
+        assert([button.title hasPrefix:L(@"supply.held")]);
+        supply.reading = (SupplyReading){ .online = true, .bypass = true };
+        feed(c, 16, 0, 1);
+        assert([button.title hasPrefix:L(@"supply.active")]);
+        supply.reading = (SupplyReading){ .requested = true, .suspended = true };
+        feed(c, 16, 0, 1);
+        assert([button.title hasPrefix:L(@"supply.battery")]);
+        supply.available = NO;
+        feed(c, 16, 0, 1);
+        assert(button.hidden && NSHeight(card.frame) == original);
+    }
 }
 
 // The visible rows of a card's details stack 17 points apart inside the card.
@@ -386,6 +428,7 @@ int main(void) {
 
         testNothingTruncated(profile);
         testLayout(profile);
+        testSupply(profile);
         testLevels(profile);
         testMaxHeightAndScroll(profile);
     }

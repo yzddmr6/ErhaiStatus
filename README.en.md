@@ -35,6 +35,8 @@ A lightweight macOS menu bar system monitor with quick controls.
 - **Device profiles**: one JSON5 file adds a device's own sensor readings, switches and buttons that restart into other operating systems.
 - **Light on resources**: about 0.1% of one core with the panel closed (the average of five minutes, measured on an Apple silicon Mac mini).
 
+On OnePlus tablets with compatible ErhaiPower controls, the battery card offers two power options. Requesting SUPERVOOC bypass sets the charge limit to the current whole percentage (minimum 55%, unavailable at full charge). The card reports active bypass only when the driver confirms it. Restore the previous limit from the same menu. Battery-only mode pauses external input for 15 minutes and prevents sleep. It requires administrator approval and can be ended early. Quitting the app leaves the driver settings in effect.
+
 ## Screenshots
 
 **On the OnePlus Pad 2 Pro**: [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) includes ErhaiStatus and the profile of this tablet.

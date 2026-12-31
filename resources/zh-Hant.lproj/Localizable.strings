@@ -159,3 +159,17 @@
 "login.errorTitle" = "無法更改登入時開啟設定";
 "about.profile.device" = "裝置設定：%@";
 "about.profile.generic" = "裝置設定：通用 Mac 預設設定";
+
+"supply.normal" = "供電模式 · 自動";
+"supply.limit" = "限充 %d%% · 旁路未生效";
+"supply.held" = "已停充 · 旁路未生效";
+"supply.active" = "SUPERVOOC 旁路供電中";
+"supply.pending" = "正在切換到電池";
+"supply.battery" = "電池供電中 · 外部輸入已暫停";
+"supply.start" = "請求 SUPERVOOC 旁路 · 限充至 %d%%";
+"supply.unavailable" = "暫時無法請求旁路";
+"supply.restore" = "恢復原充電上限 %d%%";
+"supply.clear" = "取消充電上限";
+"supply.resume" = "恢復外部供電（需管理員授權）";
+"supply.pause" = "僅用電池 15 分鐘（需管理員授權，阻止睡眠）";
+"supply.error" = "切換失敗，請檢查電源連接、權限與驅動狀態。";

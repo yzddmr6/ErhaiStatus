@@ -159,3 +159,17 @@
 "login.errorTitle" = "Unable to Change Open at Login";
 "about.profile.device" = "Device profile: %@";
 "about.profile.generic" = "Device profile: generic Mac defaults";
+
+"supply.normal" = "Power source · Automatic";
+"supply.limit" = "Limit %d%% · Bypass inactive";
+"supply.held" = "Charging paused · Bypass inactive";
+"supply.active" = "SUPERVOOC bypass active";
+"supply.pending" = "Waiting for battery power";
+"supply.battery" = "Battery power · Input paused";
+"supply.start" = "Request SUPERVOOC bypass · Limit to %d%%";
+"supply.unavailable" = "Bypass unavailable";
+"supply.restore" = "Restore previous limit of %d%%";
+"supply.clear" = "Remove charge limit";
+"supply.resume" = "Restore external input (admin)";
+"supply.pause" = "Battery only for 15 min (admin, prevents sleep)";
+"supply.error" = "Power change failed. Check the connection, permissions and driver status.";
