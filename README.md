@@ -84,7 +84,7 @@
 
 ## 设备配置
 
-有些设备的传感器 macOS 自带接口读不到，或者有自己的开关、装了多个系统。设备配置是一个 JSON5 文件，告诉 ErhaiStatus 从哪里读这些数据、加哪些开关和重启按钮，放在 `~/Library/Application Support/ErhaiStatus/profile.json5` 或 `/Library/Application Support/ErhaiStatus/profile.json5`，App 启动时读取。一个最小的例子：
+有些设备的传感器 macOS 自带接口读不到，或者有自己的开关、装了多个系统。设备配置是一个 JSON5 文件，告诉 ErhaiStatus 从哪里读这些数据、加哪些开关和重启按钮、用什么命令下载平台的更新、问题报告收集哪些内容，放在 `~/Library/Application Support/ErhaiStatus/profile.json5` 或 `/Library/Application Support/ErhaiStatus/profile.json5`，App 启动时读取。一个最小的例子：
 
 ```json5
 {
@@ -114,10 +114,10 @@
 面板关闭时约占单核 0.1%。菜单栏按设定的间隔刷新（默认 2 秒），面板打开时每秒刷新；屏幕关闭、系统睡眠或切换到其他用户时停止采样。
 
 **支持哪些系统？**
-macOS 14 及更新版本。发布包是通用 App，Apple 芯片和 Intel 处理器的 Mac 都能直接运行。
+macOS 14 及更新版本。发布包是通用 App，Apple 芯片和 Intel 处理器的 Mac 都能直接运行。NVMe 固态硬盘的温度、健康度和容量在所有 Mac 上显示；处理器和显卡温度、风扇转速只在 Apple 芯片的 Mac 上显示。
 
 **会联网吗？**
-只有更新检查会联网：每天最多一次读取 GitHub Releases 的公开接口，看有没有新版本。请求不带 Cookie，结果不在磁盘上缓存，不发送任何使用数据。设备配置里写了平台项目时，也用同样的方式检查那个项目的新版本；在更新日志窗口里确认更新后，由配置里指定的命令下载。
+只有更新检查会联网：每天最多一次读取 GitHub Releases 的公开接口，看有没有新版本。请求不带 Cookie，结果不在磁盘上缓存，不发送任何使用数据。打开更新日志窗口时，还会加载说明里的图片。设备配置里写了平台项目时，也用同样的方式检查那个项目的新版本；在更新日志窗口里确认更新后，由配置里指定的命令下载。
 
 ## 从源码构建
 

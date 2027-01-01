@@ -84,7 +84,7 @@ Apart from the two of the tablet's desktop, the screenshots show fixed sample da
 
 ## Device profiles
 
-Some devices have sensors that macOS's own interfaces do not read, switches of their own, or several operating systems installed. A device profile is a JSON5 file that tells ErhaiStatus where to read such data and which switches and restart buttons to add. It goes at `~/Library/Application Support/ErhaiStatus/profile.json5` or `/Library/Application Support/ErhaiStatus/profile.json5`, and the app reads it at launch. A minimal example:
+Some devices have sensors that macOS's own interfaces do not read, switches of their own, or several operating systems installed. A device profile is a JSON5 file that tells ErhaiStatus where to read such data and which switches and restart buttons to add, which command downloads the platform's update, and what a problem report collects. It goes at `~/Library/Application Support/ErhaiStatus/profile.json5` or `/Library/Application Support/ErhaiStatus/profile.json5`, and the app reads it at launch. A minimal example:
 
 ```json5
 {
@@ -114,10 +114,10 @@ In System Settings → Privacy & Security → Accessibility, select ErhaiStatus 
 About 0.1% of one core with the panel closed. The menu bar refreshes at the interval you set (2 seconds by default) and the open panel every second; sampling stops while the display is off, the Mac sleeps or another user is active.
 
 **Which systems does it support?**
-macOS 14 and later. The release is a universal app that runs on Apple silicon and Intel Macs alike.
+macOS 14 and later. The release is a universal app that runs on Apple silicon and Intel Macs alike. The temperature, health and capacity of NVMe SSDs show on every Mac; CPU and GPU temperatures and fan speeds only on Macs with Apple silicon.
 
 **Does it go online?**
-Only to check for updates: at most once a day it reads GitHub Releases' public interface for a newer version. Requests carry no cookies, nothing is cached on disk and no usage data is sent. When a device profile names a platform project, that project's releases are checked the same way, and once you confirm an update in the release notes window, the command the profile names downloads it.
+Only to check for updates: at most once a day it reads GitHub Releases' public interface for a newer version. Requests carry no cookies, nothing is cached on disk and no usage data is sent. Opening the release notes window also loads the pictures in the notes. When a device profile names a platform project, that project's releases are checked the same way, and once you confirm an update in the release notes window, the command the profile names downloads it.
 
 ## Building from source
 
