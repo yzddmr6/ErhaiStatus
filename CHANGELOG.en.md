@@ -5,7 +5,7 @@
 
 ## 1.3.0
 
-2027-01-02
+2027-01-01
 
 Adds upgrading the platform on the desktop, a temperature card and problem reports. The release notes window supports pictures, tables and links. Any Mac now shows readings of its CPU, GPU, fans and SSDs.
 
