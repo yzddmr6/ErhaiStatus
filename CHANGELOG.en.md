@@ -7,15 +7,22 @@
 
 2027-01-02
 
-- Update in the release notes window now downloads the platform's new version on the desktop, shows the progress, and restarts to install it; before, it only restarted into the boot menu. `update` in device profiles is therefore an object now: the command that downloads, its directory and what to say.
-- When the installed version of the platform did not start and the previous one runs, the panel and the release notes window say so; `fallback` in device profiles names where to read it.
-- The release notes window shows tables, pictures and links as GitHub does, and of notes in Chinese and English only the part in the system's language. Its head names the author, the project's address and the other pages the profile lists under `links`, a line each. It is larger and no longer hides when the app goes to the background.
-- The panel has a Temperature card: CPU, GPU, body and battery side by side. The Customize page can turn it off. They used to be in several places, some only in the expanded panel.
-- The panel has the CPU and GPU temperatures and the fans' speeds of an Apple silicon Mac, and on any Mac the temperature, the health and the space of every NVMe drive; with several displays, each has its own row. Thanks to [@osyduck](https://github.com/osyduck) ([#10](https://github.com/yzddmr6/ErhaiStatus/pull/10)).
-- With `report` in the device profile, the More menu has Collect Problem Report. It puts the versions, the device's readings, what its drivers logged in the last hour and the last day's crashes of the graphics driver and the like into a text file on the desktop, strikes out the user's and the computer's name, the serial number and hardware addresses, and opens the file for you to read. The app does not send it.
-- An `iokit-level` control with a single level in the device profile is a plain switch. The example profile of the OnePlus Pad 2 Pro uses it for Bypass Power: while plugged in, the charger powers the tablet directly and the battery stays at its level, until it is unplugged. Thanks to [@janezhcn](https://github.com/janezhcn) for the idea ([#11](https://github.com/yzddmr6/ErhaiStatus/pull/11)).
-- The example profile of the OnePlus Pad 2 Pro can restart into the boot menu.
-- The panel stays open until a click elsewhere or on its icon. It used to close at once when another application took the front, as Steam does.
+Adds upgrading the platform on the desktop, a temperature card and problem reports. The release notes window supports pictures, tables and links. Any Mac now shows readings of its CPU, GPU, fans and SSDs.
+
+### New
+
+- **Platform upgrade on the desktop**: the release notes window downloads a new version of the platform on the desktop, shows the progress, and restarts to install it. `update` in the device profile is now an object with the download command, the directory and the description.
+- **Temperature card**: shows the temperatures of the CPU, the GPU, the body and the battery together, and can be turned off in the customisation page.
+- **Readings on a Mac**: adds CPU and GPU temperatures and fan speeds on Macs with Apple silicon, and the temperature, health and capacity of NVMe SSDs on all Macs; several displays are listed separately. By [@osyduck](https://github.com/osyduck) ([#10](https://github.com/yzddmr6/ErhaiStatus/pull/10)).
+- **Problem report**: with `report` in the device profile, a diagnostic report is exported in one step. It contains versions, device readings, an hour of driver logs and a day of crash records; user name, computer name, serial number and hardware addresses are removed, and the file stays on the device.
+- **Bypass power**: an `iokit-level` control with a single level is shown as a plain switch. The sample profile of the OnePlus Pad 2 Pro uses it for bypass power, thanks to [@janezhcn](https://github.com/janezhcn) for the proposal ([#11](https://github.com/yzddmr6/ErhaiStatus/pull/11)).
+- **Boot menu**: the sample profile of the OnePlus Pad 2 Pro can restart into the boot menu.
+
+### Improvements and fixes
+
+- **Release notes window**: shows pictures, tables and links as GitHub lays them out, in the system's language only; adds the author, the project's address and related links; the window is larger and stays visible when another application is in front.
+- **Rollback notice**: when a new version of the platform did not start and the previous one is running, the panel and the release notes window say so; `fallback` in the device profile names where to read it.
+- **Panel**: fixes the panel closing when another application takes the front.
 
 ## 1.2.1
 
